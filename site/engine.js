@@ -145,13 +145,22 @@ const Commerce = (() => {
     note(s,'Subscription renewal simulated',orderId.slice(0,6)+' · no coupon or referral credit on renewals');
     return capture;
   }
+  // Only a menu index and an explicit boolean survive on the order; never free-form contact data.
+  const demoInboxes=Object.freeze(['test@example.invalid','work@example.invalid']);
+  function deliveryPreview(order){
+    const d=order.delivery;
+    if(!d||!Number.isInteger(d.inbox)||!demoInboxes[d.inbox]||typeof d.dailyDeal!=='boolean') return null;
+    return {address:demoInboxes[d.inbox],dailyDeal:d.dailyDeal,available:!order.refunded};
+  }
   // Purchases may earn affiliate commission, but never Viral Upsell reward credit.
-  function checkout(s, catalog, {key, buyer, items, provider, via, source='market', monthly=false, coupon='', now=Date.now()}) {
+  function checkout(s, catalog, {key, buyer, items, provider, via, source='market', monthly=false, coupon='', inbox=0, dailyDeal=false, now=Date.now()}) {
     const prior=s.orders.find(o=>o.key===key);
     if(prior) return prior;
     const products=items.map(p=>catalog.find(x=>x.id===p));
     if(!key || !buyer || !products.length || products.some(p=>!p) ||
        new Set(items).size!==items.length || !methods.includes(provider)) throw Error('Invalid checkout');
+    const delivery={inbox,dailyDeal};
+    if(!deliveryPreview({delivery})) throw Error('Choose a demo inbox and a valid offer preference');
     const pricing=quote(s,products,{monthly,coupon,now});
     if(pricing.reason) throw Error(pricing.reason+' · remove or replace it');
     if(monthly&&!pricing.plan) throw Error('No monthly plan in cart');
@@ -177,7 +186,7 @@ const Commerce = (() => {
         if(affiliate.sponsor) add(affiliate.sponsor,2,rates.sponsor);
       }
     }
-    const order={commissions,pricing,key,id:id(),buyer,items:items.slice(),payment,source:l?l.type:source,
+    const order={commissions,pricing,delivery,key,id:id(),buyer,items:items.slice(),payment,source:l?l.type:source,
       via:l?.code,reason:why,at:now};
     if(pricing.plan) order.subscription={product:pricing.plan,nextAt:nextMonth(now),cents:pricing.installment,renewals:[]};
     s.orders.unshift(order);
@@ -231,6 +240,6 @@ const Commerce = (() => {
       }
     }
   }
-  return {id,fresh,hydrate,quote,cancel,renew,isEmailReward,mode,signup,verify,leadRows,campaignEvent,methods,aliases,enroll,rates,goal,live,link,addLink,visit,checkout,progress,upgrade,refund,note};
+  return {id,fresh,hydrate,demoInboxes,deliveryPreview,quote,cancel,renew,isEmailReward,mode,signup,verify,leadRows,campaignEvent,methods,aliases,enroll,rates,goal,live,link,addLink,visit,checkout,progress,upgrade,refund,note};
 })();
 if(typeof module!=='undefined') module.exports=Commerce;

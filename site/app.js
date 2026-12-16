@@ -6,6 +6,7 @@ const cash=c=>'$'+(c/100).toFixed(2).replace('.00','');
 const STORE='marketplace.lab.v2';
 let state=E.fresh(), temporary=false, filter='All', query='', sort='Top', selected='cutroom';
 let buyer='Alex', via='', method='Stripe', source='market', key=E.id(), pending='';
+let inbox=0, dailyDeal=false;
 let monthly=false, coupon='', report='generated', demoVisitor='';
 const shortDate=t=>new Intl.DateTimeFormat(undefined,{dateStyle:'medium',timeStyle:'short'}).format(t);
 const inputDate=t=>{const d=new Date(t);return new Date(t-d.getTimezoneOffset()*60000).toISOString().slice(0,16);};
@@ -184,6 +185,33 @@ const names=['Alex','Sam','Jo','Rae','Kim'];
 function payment(){
   return `<fieldset><legend>Simulated payment</legend><div class="methods">${E.methods.map(m=>`<label><input type="radio" name="provider" value="${m}" ${method===m?'checked':''}>${m}</label>`).join('')}</div></fieldset>`;
 }
+function deliveryFields(){
+  return `<label class="field">Delivery email · demo only
+    <select id="demoInbox" required autocomplete="off" aria-describedby="inboxHelp">
+      ${E.demoInboxes.map((address,i)=>`<option value="${i}" ${i===inbox?'selected':''}>${esc(address)}</option>`).join('')}
+    </select></label>
+    <small id="inboxHelp">These addresses are fictional. Preview delivery on your receipt. Nothing is sent.</small>
+    <label class="demoDaily"><input id="dailyDeal" type="checkbox" autocomplete="off" ${dailyDeal?'checked':''}>
+    <span>Include ${esc(BRAND.name)}’s Deal of the Day <small>Optional · simulate a separate marketing signup.</small></span></label>`;
+}
+function deliveryPanel(o){
+  const d=E.deliveryPreview(o);
+  if(!d) return '<p class="notice">No delivery preferences on file for this demo order.</p>';
+  return `<section class="inboxPreview" aria-label="Delivery preview">
+    <div class="eyebrow">Delivery preview · no email sent</div>
+    <h2>${esc(d.address)}</h2>
+    <small>Deal of the Day at checkout: ${d.dailyDeal?'Opted in (demo)':'Not selected'}</small>
+    ${!d.available?'<p>Refunded · delivery preview closed</p>':`
+      <details>
+        <summary>Open demo delivery</summary>
+        <p><b>Order #${esc(o.id.slice(0,6))}</b> · Preview available</p>
+        ${o.items.map(id=>`<div class="line">${badge(product(id),true)}<div class="grow"><strong>${esc(product(id).name)}</strong>
+          <small>${esc(product(id).needs)}</small></div></div>`).join('')}
+        ${o.upgrade?`<p><strong>${esc(product(o.items[0]).upgrade)}</strong><br>${esc(product(o.items[0]).perks)}</p>`:''}
+        <small>Sample contents only. No file, license or live access.</small>
+      </details>`}
+  </section>`;
+}
 function cart(confirm){
   if(!state.cart.length) return empty('Your cart is empty','Pick a launch, or try a complete demo with Cutroom.',btn('demo','Try checkout')+link('market','Discover products','btn light'));
   const items=state.cart.map(product);
@@ -196,7 +224,7 @@ function cart(confirm){
   <section><div class="eyebrow">Sandbox · Step ${confirm?2:1} of 2</div>
     <h1>${confirm?'Test checkout':'Your cart'}</h1>
     ${items.map(p=>`<div class="cartLine">${productLine(p,monthly&&p===plan)}${confirm?'':btn('remove',icon('x',16),'iconBtn',p.id,'aria-label="Remove '+p.name+'"')}</div>`).join('')}
-    ${confirm?`<label class="field">Demo buyer<select id="buyer">${[...new Set([buyer,...names])].map(n=>`<option ${n===buyer?'selected':''}>${esc(n)}</option>`).join('')}</select></label>${payment()}`:''}
+    ${confirm?`<label class="field">Demo buyer<select id="buyer">${[...new Set([buyer,...names])].map(n=>`<option ${n===buyer?'selected':''}>${esc(n)}</option>`).join('')}</select></label>${deliveryFields()}${payment()}`:''}
     ${confirm&&plan?`<fieldset><legend>${plan.name} billing</legend><div class="methods"><label><input type="radio" name="billing" value="once" ${!monthly?'checked':''}>One-time · $${plan.price}</label>
       <label><input type="radio" name="billing" value="month" ${monthly?'checked':''}>Monthly · ${cash(plan.plan.cents)}</label></div></fieldset>
       <form id="couponForm" class="coupon">
@@ -286,6 +314,7 @@ function receipt(o){
     ${o.upgrade?`<div class="line"><span class="grow">${p.upgrade}</span><b>${cash(o.upgrade.cents)}</b></div>`:''}
     <hr><div class="line"><b class="grow">Total · USD</b><h2>${cash(o.refunded?0:o.payment.cents+(o.upgrade?.cents||0))}</h2></div>
     <p class="notice">${o.refunded?'Reversed. This order no longer earns referral credit.':o.reason?esc(o.reason)+' · no referral credit.':valid?'Archived purchase attribution · not counted as a verified email signup.':'Source: '+esc(o.source)+' · simulated order only.'}</p>
+    ${deliveryPanel(o)}
     ${sponsor&&E.live(state,sponsor)?link('reward/'+sponsor,'View referrer progress '+icon('right'),'btn dark full'):''}
     ${!o.upgrade&&!o.refunded?link(next+'/'+o.id,'View optional upgrade','btn light full'):''}
     ${link('market','Discover more','btn text full')}</div>${subscriptions(o)}</div>`;
@@ -396,6 +425,8 @@ function begin(id,origin='market'){
   save();go('checkout');
 }
 function route(){
+  // A marketing choice belongs only to the active checkout, identity and inbox.
+  inbox=0;dailyDeal=false;
   const [path,params]=location.hash.slice(2).split('?');
   const [page,id]=path.split('/');
   view=page||'market';
@@ -466,7 +497,7 @@ document.addEventListener('click',async e=>{
         break;
       case 'pay':{
         if(v!==key||!state.cart.length) return;
-        const result=E.checkout(state,CATALOG,{key,buyer,items:state.cart,provider:method,via,source,monthly,coupon});
+        const result=E.checkout(state,CATALOG,{key,buyer,items:state.cart,provider:method,via,source,monthly,coupon,inbox,dailyDeal});
         key=E.id();buyer='Alex';via='';source='market';state.cart=[];monthly=false;coupon='';
         save();go((result.source==='reward'?'receipt/':'offer/')+result.id);return;
       }
@@ -516,7 +547,12 @@ document.addEventListener('input',e=>{
 document.addEventListener('change',e=>{
   const t=e.target;
   if(t.id==='sort'){sort=t.value;$('results').innerHTML=rows();}
-  if(t.id==='buyer') buyer=t.value;
+  if(t.id==='buyer'||t.id==='demoInbox'){
+    if(t.id==='buyer'){buyer=t.value;inbox=0;$('demoInbox').value='0';}
+    else inbox=t.selectedIndex;
+    dailyDeal=false;$('dailyDeal').checked=false;
+  }
+  if(t.id==='dailyDeal') dailyDeal=t.checked;
   if(t.name==='provider') method=t.value;
   if(t.id==='sku'||t.id==='campaignSku'){selected=t.value;report='generated';render();}
   if(t.name==='billing'){monthly=t.value==='month';render();document.querySelector('[name=billing]:checked')?.focus();}

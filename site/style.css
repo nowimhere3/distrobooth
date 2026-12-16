@@ -290,3 +290,13 @@ progress{height:13px;width:100%}
 .affiliateInvite summary:hover{color:var(--signal)}
 
 .referralOffer p{margin:4px 0 6px}
+
+/* Local checkout receipt and delivery preview */
+.demoDaily{display:flex;align-items:flex-start;gap:10px;margin-top:14px;padding:10px 0;cursor:pointer}
+.demoDaily input{flex:none;width:19px;height:19px;margin:2px 0;cursor:pointer}
+.demoDaily small{display:block}
+.inboxPreview{background:var(--inset);border:1px solid var(--line);border-radius:12px;padding:16px;margin:16px 0}
+.inboxPreview h2{font-size:18px;letter-spacing:-.01em;margin:7px 0}
+.inboxPreview details,.inboxPreview p{margin-top:12px}
+.inboxPreview summary{cursor:pointer;color:var(--signal);font-weight:600;padding:10px 0;border-top:1px solid var(--line)}
+.inboxPreview details[open] summary{color:var(--ink)}
