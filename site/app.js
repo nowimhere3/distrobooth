@@ -88,24 +88,65 @@ function cover(){
 const voteCount=p=>p.votes+Number(state.votes.includes(p.id));
 const vote=p=>btn('vote',icon('up',16)+'<span>'+voteCount(p)+'</span>','vote',p.id,`aria-label="Upvote ${p.name}" aria-pressed="${state.votes.includes(p.id)}"`);
 const bookmark=p=>btn('save',icon('save',19,state.saved.includes(p.id)),'iconBtn',p.id,`aria-label="Save ${p.name}" aria-pressed="${state.saved.includes(p.id)}"`);
+// The four etched plates are decorative. Their labels stay live text at any zoom.
+function launchStack(){
+  const symbols=[
+    '<path d="M12 0Q13 10 23 11Q13 12 12 23Q11 12 1 11Q11 10 12 0ZM22 0v5m-2.5-2.5h5"/>',
+    '<path d="m6 6-6 6 6 6m12-12 6 6-6 6M15 2 9 22"/>',
+    '<path d="'+paths.cart+'"/>',
+    '<circle cx="5" cy="12" r="3.5"/><circle cx="19" cy="4" r="3.5"/><circle cx="19" cy="20" r="3.5"/><path d="m8 10 8-4M8 14l8 4"/>'
+  ];
+  return `<svg class="launchStack" aria-hidden="true">
+    <defs>
+      <linearGradient id="plate" x2=".8" y2="1">
+        <stop stop-color="#9ca4ad"/><stop offset=".32" stop-color="#606771"/>
+        <stop offset=".7" stop-color="#353a40"/><stop offset="1" stop-color="#23272d"/>
+      </linearGradient>
+      <linearGradient id="rim">
+        <stop stop-color="#666f7b"/><stop offset=".04" stop-color="#343a42"/>
+        <stop offset=".46" stop-color="#1c2025"/><stop offset=".5" stop-color="#858d95"/>
+        <stop offset=".54" stop-color="#464b53"/><stop offset=".96" stop-color="#25292e"/><stop offset="1" stop-color="#9aa1aa"/>
+      </linearGradient>
+      <linearGradient id="rewardPlate" x2=".6" y2="1">
+        <stop stop-color="#ffe2ce"/><stop offset=".56" stop-color="var(--coral)"/><stop offset="1" stop-color="var(--accent)"/>
+      </linearGradient>
+      <path id="facet" d="M16 37 91 3Q100 -1 109 3L184 37Q195 42 184 47L109 81Q100 85 91 81L16 47Q5 42 16 37Z"/>
+    </defs>
+    ${[5,43,82].map(x=>`<line x1="${x}%" x2="${x}%" y1="12.5%" y2="87.5%" stroke="#8c949f" stroke-dasharray="2 4"/>`).join('')}
+    ${[3,2,1,0].map(i=>`<svg y="${i*25}%" width="100%" height="25%" viewBox="0 0 230 88" overflow="visible">
+      <path d="M11 42v9q0 3 5 5l75 34q9 4 18 0l75-34q5-2 5-5v-9Z" fill="url(#rim)" stroke="#0d0e10"/>
+      <use href="#facet" fill="url(#${i===3?'rewardPlate':'plate'})" stroke="${i===3?'var(--signal)':'#a4acb6'}"/>
+      <use href="#facet" transform="translate(10 4.2) scale(.9)" fill="none" stroke="#ffffff42"/>
+      <g transform="translate(78 23) scale(1.83 1.55)" fill="none" stroke="${i===3?'#251712':'#fff'}" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${symbols[i]}</g>
+      <path d="M24 51 43 60" stroke="${i===3?'#fff':'var(--coral)'}" stroke-width="2.5"/>
+      <path d="M190 43h32" stroke="#888d94"/><circle cx="222" cy="43" r="3" fill="var(--coral)"/>
+    </svg>`).join('')}
+  </svg>`;
+}
 function market(){
   const f=CATALOG[0];
-  return `<section class="viralHero">
-    <div class="viralIntro"><div class="eyebrow">${icon('gift',18)} The Viral Upsell</div>
-    <h1>Give customers a reason to share.</h1>
-    <p>After checkout, customers can refer people they know. Their friends sign up and verify their email, with no purchase required. Five verified signups unlock 50% off the upgrade. Ten make it free.</p>
+  const sample=E.mode(state,'sprout')==='hybrid'?
+    '50 points with at least one verified signup: 50% off. 10 verified signups: free.':
+    `${E.goal.half} verified signups: 50% off. ${E.goal.free} verified signups: free.`;
+  return `<section class="viralHero" aria-labelledby="market-title">
+    <div class="viralIntro"><div class="eyebrow">The idea-to-income platform</div>
+    <h1 id="market-title">Give buyers a<br> reason to <span>share.</span></h1>
+    <p>Buyers share a link after checkout. Friends sign up and verify their email without making a purchase. You get new leads. Buyers can earn a discount on a one-time upgrade.</p>
+    <strong class="sampleTerms">${sample}</strong>
     <div class="actions">${btn('preview-viral','Try the Viral Upsell '+icon('right'),'primary','sprout')}
     ${btn('report-for','See seller tracking','light','sprout')}</div>
-    <small>Sandbox preview · Starts from a sample completed order.</small></div>
-    <div class="viralDiagram" aria-label="Purchase, share, verify and unlock">
-      <div class="diagramLabel"><span></span> REWARD CAMPAIGN · DEMO</div>
-      <div><i>01</i><span><b>Purchase complete</b><small>No change to the original sale</small></span>${icon('check',17)}</div>
-      <div><i>02</i><span><b>Refer for a discount</b><small>One referral link, shared personally</small></span>${icon('link',16)}</div>
-      <div><i>03</i><span><b>Friends verify their email</b><small>No purchase required · duplicate signups blocked</small></span>${icon('shop',17)}</div>
-      <div class="unlock"><i>04</i><span><b>5 verified signups: 50% off. 10: free.</b><small>A one-time upgrade, not a subscription discount</small></span>${icon('gift',17)}</div>
+    <small>Sample order only. No charges or emails.</small></div>
+    <div class="viralDiagram">
+      ${launchStack()}
+      <ol aria-label="From idea to income" role="list">
+        <li><b>Dream it.</b>Find a problem to solve.</li>
+        <li><b>Build it.</b>Sideline Coach integration planned.</li>
+        <li><b>Sell it.</b>List in the marketplace. Sell through the cart.</li>
+        <li><b>Scale it.</b>Reward referrals with a Viral Upsell.</li>
+      </ol>
     </div></section>
     <section class="hero featuredLaunch"><div class="intro"><div class="eyebrow"><span class="spark">✦</span> Launch of the day</div>
-    <h1>${badge(f)}${f.name}</h1><p>${f.line}</p>
+    <h2>${badge(f)}${f.name}</h2><p>${f.line}</p>
     <div class="actions">${link('p/'+f.id,'Explore product '+icon('right',18),'btn dark')}
     ${btn('demo',icon('cart',18)+' Try checkout','light')}</div></div>${cover()}</section>
     <section class="discover"><div class="listHead"><h2>Discover launches</h2>
