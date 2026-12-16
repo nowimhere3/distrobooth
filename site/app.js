@@ -6,7 +6,7 @@ const cash=c=>'$'+(c/100).toFixed(2).replace('.00','');
 const STORE='marketplace.lab.v2';
 let state=E.fresh(), temporary=false, filter='All', query='', sort='Top', selected='cutroom';
 let buyer='Alex', via='', method='Stripe', source='market', key=E.id(), pending='';
-let monthly=false, coupon='', report='generated', demoVisitor='';
+let monthly=false, coupon='', report='generated', demoVisitor='', bumpId='';
 const shortDate=t=>new Intl.DateTimeFormat(undefined,{dateStyle:'medium',timeStyle:'short'}).format(t);
 const inputDate=t=>{const d=new Date(t);return new Date(t-d.getTimezoneOffset()*60000).toISOString().slice(0,16);};
 let view='market', current='', toastTimer;
@@ -184,11 +184,22 @@ const names=['Alex','Sam','Jo','Rae','Kim'];
 function payment(){
   return `<fieldset><legend>Simulated payment</legend><div class="methods">${E.methods.map(m=>`<label><input type="radio" name="provider" value="${m}" ${method===m?'checked':''}>${m}</label>`).join('')}</div></fieldset>`;
 }
+function orderBump(offer){
+  return `<fieldset class="bumpPanel"><legend>Optional checkout add-on</legend>
+    <label class="bumpChoice">
+      <input type="checkbox" id="bumpChoice" value="${esc(offer.id)}" ${bumpId===offer.id?'checked':''}>
+      <span class="grow"><strong>Add ${esc(offer.name)}</strong><small>One-time charge · Not required</small></span>
+      <strong>${cash(offer.cents)}</strong>
+    </label>
+    <small>Charged today only if selected. Not part of any subscription, coupon or referral reward.</small>
+  </fieldset>`;
+}
 function cart(confirm){
   if(!state.cart.length) return empty('Your cart is empty','Pick a launch, or try a complete demo with Cutroom.',btn('demo','Try checkout')+link('market','Discover products','btn light'));
   const items=state.cart.map(product);
   const plan=items.find(p=>p.plan);
-  const q=E.quote(state,items,{monthly,coupon});
+  const offer=E.availableBump(state,items);
+  const q=E.quote(state,items,{monthly,coupon,bumpId});
   const total=cash(q.total);
   const tracked=state.links.find(l=>l.code===via);
   const target=items.find(p=>tracked?.product===p.id)||items[0];
@@ -202,12 +213,16 @@ function cart(confirm){
       <form id="couponForm" class="coupon">
         <label class="field">Coupon code<input name="coupon" value="${esc(coupon)}" maxlength="20" autocomplete="off" placeholder="Try FIRST20"></label>
         <button class="btn light">Apply coupon</button></form>
-      ${q.reason?`<p class="notice" role="status">${esc(q.reason)} · clear or try FIRST20.</p>`:q.discount?`<p class="tiny" role="status">FIRST20 applied · 20% off ${monthly?'the first month only':'Cutroom'}.</p>`:''}${coupon?btn('clear-coupon','Remove coupon','text'):''}
+      ${q.reason?`<p class="notice" role="status">${esc(q.reason)}.</p>`:q.discount?`<p class="tiny" role="status">FIRST20 applied · 20% off ${monthly?'the first month only':'Cutroom'}.</p>`:''}${coupon?btn('clear-coupon','Remove coupon','text'):''}
       ${launchTimer(plan.id)}`:''}
+    ${confirm&&offer?orderBump(offer):''}
+    ${q.reason&&!plan?`<p class="notice" role="status">${esc(q.reason)}</p>`:''}
     ${attribution(target.id)}
   </section>
   <aside class="box"><h2>Order summary</h2><div class="line"><span class="grow">Digital licenses</span>${items.length}</div>
-    ${q.discount?`<div class="line"><span class="grow">Subtotal</span>${cash(q.subtotal)}</div><div class="line"><span class="grow">FIRST20</span>−${cash(q.discount)}</div>`:''}
+    ${q.bump||q.discount?`<div class="line"><span class="grow">Cart items</span>${cash(q.subtotal)}</div>`:''}
+    ${q.discount?`<div class="line"><span class="grow">FIRST20</span>−${cash(q.discount)}</div>`:''}
+    ${q.bump?`<div class="line bumpSummary"><span class="grow">${esc(q.bump.name)} <small>Optional · one time</small></span>${cash(q.bump.cents)}</div>`:''}
     <hr><div class="line"><strong class="grow">${monthly?'Due today':'Total'} · USD</strong><h2>${total}</h2></div>
     ${monthly&&plan?`<p class="notice">${cash(plan.plan.cents)} per subsequent month, until canceled. No coupon or affiliate credit on renewals. The optional studio pack is a separate one-time add-on.</p>`:''}
     ${confirm?btn('pay',`Simulate ${total} purchase `+icon('right'),'primary full',key,q.reason?'disabled':''):link('checkout','Checkout '+icon('right'),'btn primary full')}
@@ -283,6 +298,7 @@ function receipt(o){
     ${o.refunded?'<p>Refunded · demo only</p>':orderTitle(o)}
     ${o.items.map(id=>productLine(product(id),o.subscription?.product===id)).join('')}
     ${o.pricing?.discount?`<div class="line"><span class="grow">${o.pricing.code}${o.subscription?' · first month only':''}</span><b>−${cash(o.pricing.discount)}</b></div>`:''}
+    ${o.pricing?.bump?`<div class="line bumpSummary"><span class="grow">${esc(o.pricing.bump.name)}<small>Checkout add-on · ${o.refunded?'reversed':'one time'}</small></span><b>${cash(o.pricing.bump.cents)}</b></div>`:''}
     ${o.upgrade?`<div class="line"><span class="grow">${p.upgrade}</span><b>${cash(o.upgrade.cents)}</b></div>`:''}
     <hr><div class="line"><b class="grow">Total · USD</b><h2>${cash(o.refunded?0:o.payment.cents+(o.upgrade?.cents||0))}</h2></div>
     <p class="notice">${o.refunded?'Reversed. This order no longer earns referral credit.':o.reason?esc(o.reason)+' · no referral credit.':valid?'Archived purchase attribution · not counted as a verified email signup.':'Source: '+esc(o.source)+' · simulated order only.'}</p>
@@ -340,6 +356,23 @@ function launchForm(){
     ${cutoff?btn('launch-clear','Remove cutoff (coupon active)','text'):''}
     </section>`;
 }
+function bumpForm(){
+  const b=state.bumpOffer;
+  return `<section class="box">
+    <div class="eyebrow">Seller tool · Sandbox</div><h2>Checkout add-on</h2>
+    <p>Offer one optional one-time extra before payment. It always starts unchecked. This is separate from the post-purchase Viral Upsell.</p>
+    <form id="bumpForm">
+      <label class="agree"><input type="checkbox" name="enabled" ${b?.enabled?'checked':''}> Show the optional add-on at checkout</label>
+      <div class="bumpGrid">
+        <label class="field">Offer when cart contains<select name="product">${CATALOG.map(x=>`<option value="${x.id}" ${x.id===b?.product?'selected':''}>${x.name}</option>`).join('')}</select></label>
+        <label class="field">Name of add-on<input name="name" maxlength="60" required value="${esc(b?.name||'')}"></label>
+        <label class="field">One-time price · USD<input name="price" inputmode="decimal" maxlength="6" required value="${((b?.cents||0)/100).toFixed(2)}"></label>
+      </div>
+      <button class="btn dark" type="submit">Save checkout add-on</button>
+    </form>
+    <p class="tiny">Adds to the initial payment only. Coupons, affiliate commissions and renewals exclude this line. An original-order refund reverses the add-on too; no partial refund in this sandbox.</p>
+  </section>`;
+}
 function seller(){
   const p=product(selected),live=state.orders.filter(o=>!o.refunded);
 
@@ -361,6 +394,7 @@ function seller(){
     <button class="btn light full">Submit for demo review</button></form>
     ${state.drafts.map(d=>`<div class="notice"><b>${esc(d.name)} · $${esc(d.price)}</b><br>${esc(d.line)}<br>Pending review · local only</div>`).join('')}</section></div>
     ${launchForm()}
+    ${bumpForm()}
     <section class="box"><h2>Order ledger</h2><small>Refunding the original buyer order deactivates its reward link. Affiliate commission reversals appear below.</small>${orders(true)}</section>
     ${commissionLog()}
     <section class="box"><h2>Event log</h2>${state.events.slice(0,60).map(e=>`<div class="event"><small>${new Date(e.time).toLocaleTimeString()}</small><b>${esc(e.event)}</b><span>${esc(e.detail)}</span></div>`).join('')||'<p>No activity yet.</p>'}</section>
@@ -392,7 +426,7 @@ function render(top=false){
   if(top){$('content').focus({preventScroll:true});window.scrollTo(0,0);}
 }
 function begin(id,origin='market'){
-  state.cart=[id];buyer='Alex';via='';key=E.id();source=origin;monthly=false;coupon='';
+  state.cart=[id];buyer='Alex';via='';key=E.id();source=origin;monthly=false;coupon='';bumpId='';
   save();go('checkout');
 }
 function route(){
@@ -460,14 +494,15 @@ document.addEventListener('click',async e=>{
         state.cart=state.cart.filter(id=>id!==v);
         if(state.links.some(l=>l.code===via&&l.product===v)) via='';
         if(product(v)?.plan){monthly=false;coupon='';}
+        if(!E.availableBump(state,state.cart.map(product))) bumpId='';
         break;
       case 'unlink':via='';source='market';
         if(view==='p') {go('p/'+current);return;}
         break;
       case 'pay':{
         if(v!==key||!state.cart.length) return;
-        const result=E.checkout(state,CATALOG,{key,buyer,items:state.cart,provider:method,via,source,monthly,coupon});
-        key=E.id();buyer='Alex';via='';source='market';state.cart=[];monthly=false;coupon='';
+        const result=E.checkout(state,CATALOG,{key,buyer,items:state.cart,provider:method,via,source,monthly,coupon,bumpId});
+        key=E.id();buyer='Alex';via='';source='market';state.cart=[];monthly=false;coupon='';bumpId='';
         save();go((result.source==='reward'?'receipt/':'offer/')+result.id);return;
       }
       case 'upgrade':
@@ -499,7 +534,7 @@ document.addEventListener('click',async e=>{
           b.dataset.confirm='yes';b.textContent='Confirm: erase demo orders, links, votes and drafts';return;
         }
         state=E.fresh();filter='All';query='';via='';source='market';sort='Top';
-        buyer='Alex';key=E.id();selected='cutroom';method='Stripe';pending='';monthly=false;coupon='';report='generated';
+        buyer='Alex';key=E.id();selected='cutroom';method='Stripe';pending='';monthly=false;coupon='';report='generated';bumpId='';
         save();render(true);toast('Demo reset');return;
       default:return;
     }
@@ -517,6 +552,11 @@ document.addEventListener('change',e=>{
   const t=e.target;
   if(t.id==='sort'){sort=t.value;$('results').innerHTML=rows();}
   if(t.id==='buyer') buyer=t.value;
+  if(t.id==='bumpChoice'){
+    bumpId=t.checked?t.value:'';
+    render();
+    $('bumpChoice')?.focus({preventScroll:true});
+  }
   if(t.name==='provider') method=t.value;
   if(t.id==='sku'||t.id==='campaignSku'){selected=t.value;report='generated';render();}
   if(t.name==='billing'){monthly=t.value==='month';render();document.querySelector('[name=billing]:checked')?.focus();}
@@ -528,6 +568,18 @@ document.addEventListener('change',e=>{
 
 });
 document.addEventListener('submit',e=>{
+  if(e.target.id==='bumpForm'){
+    e.preventDefault();
+    const data=new FormData(e.target);
+    const m=String(data.get('price')||'').trim().match(/^([0-9]{1,3})(?:\.([0-9]{1,2}))?$/);
+    const cents=m?Number(m[1])*100+Number((m[2]||'').padEnd(2,'0')):NaN;
+    try{
+      E.configureBump(state,CATALOG,{product:data.get('product'),name:data.get('name'),cents,enabled:data.has('enabled')});
+      if(bumpId!==state.bumpOffer.id) bumpId='';
+      save();render();toast('Checkout add-on saved');
+    }catch(error){toast(error.message);}
+    return;
+  }
   if(e.target.id==='couponForm'){
     e.preventDefault();
     coupon=String(new FormData(e.target).get('coupon')||'').trim().toUpperCase();
@@ -582,6 +634,11 @@ window.addEventListener('hashchange',route);
 window.addEventListener('storage',e=>{
   if(e.key===STORE&&e.newValue){
     state=E.hydrate(JSON.parse(e.newValue));
+    if(bumpId!==E.availableBump(state,state.cart.map(product))?.id){
+      const wasSelected=Boolean(bumpId);
+      bumpId='';
+      if(wasSelected) toast('Checkout extra changed. Review and select it again if wanted.');
+    }
     render();
   }
 });

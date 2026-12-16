@@ -2,7 +2,8 @@
 const Commerce = (() => {
   const id = () => Array.from(crypto.getRandomValues(new Uint8Array(8)),
     byte => byte.toString(16).padStart(2,'0')).join('');
-  const fresh = () => ({leads:[], campaignEvents:[], referralModes:{}, demoVisits:[], launches:{}, partners:[], votes:[],saved:[], orders:[], links:[], events:[], cart:[], drafts:[]});
+  const sampleBump = () => ({id:'demo-cutroom-checklist-v1',product:'cutroom',name:'Creator Launch Checklist',cents:700,enabled:true});
+  const fresh = () => ({bumpOffer:sampleBump(),leads:[], campaignEvents:[], referralModes:{}, demoVisits:[], launches:{}, partners:[], votes:[],saved:[], orders:[], links:[], events:[], cart:[], drafts:[]});
   const hydrate = data => ({...fresh(), ...(data||{})});
   const methods = ['Stripe', 'PayPal'];
   const gateways = Object.fromEntries(methods.map(name => [name, {
@@ -107,7 +108,21 @@ const Commerce = (() => {
         reason:o.reason||(o.refunded?'Order refunded':!link(s,o.via,product)?'Earning order reversed':null)})),
     ].sort((a,b)=>b.at-a.at);
   }
-  function quote(s,products,{monthly=false,coupon='',now=Date.now()}={}){
+  function configureBump(s,catalog,{product,name,cents,enabled}){
+    const title=typeof name==='string'?name.trim():'';
+    if(!catalog.some(p=>p.id===product)||!title||title.length>60||!Number.isSafeInteger(cents)||
+      cents<100||cents>99900||typeof enabled!=='boolean') throw Error('Select an eligible product and enter a name and price from $1 to $999');
+    const prior=s.bumpOffer;
+    if(prior?.product===product&&prior?.name===title&&prior?.cents===cents&&prior?.enabled===enabled) return prior;
+    s.bumpOffer={id:id(),product,name:title,cents,enabled};
+    note(s,enabled?'Order bump enabled':'Order bump disabled',product+' · revised checkout offer');
+    return s.bumpOffer;
+  }
+  function availableBump(s,products){
+    const b=s.bumpOffer;
+    return b?.enabled&&products.some(p=>p.id===b.product)?b:null;
+  }
+  function quote(s,products,{monthly=false,coupon='',bumpId='',now=Date.now()}={}){
     const item=products.find(p=>p.plan),code=coupon.trim().toUpperCase();
     const installment=monthly?item?.plan?.cents||0:0;
     const subtotal=products.reduce((sum,p)=>sum+(item===p&&monthly?installment:100*p.price),0);
@@ -116,7 +131,10 @@ const Commerce = (() => {
     else if(code!==FIRST&&code) reason='Coupon not recognized';
     else if(code&&!item) reason='Coupon only applies to Cutroom';
     const discount=code===FIRST&&!reason?Math.round((monthly?installment:item.price*100)*.2):0;
-    return {subtotal,discount,installment,code,reason,total:subtotal-discount,plan:monthly&&item?item.id:null};
+    const offer=availableBump(s,products);
+    if(bumpId&&bumpId!==offer?.id) reason='The checkout extra changed; review the offer and choose again';
+    const bump=bumpId&&offer?.id===bumpId?{id:offer.id,product:offer.product,name:offer.name,cents:offer.cents}:null;
+    return {subtotal,discount,installment,code,reason,bump,total:subtotal-discount+(bump?.cents||0),plan:monthly&&item?item.id:null};
   }
   function nextMonth(at,anchor){
     const d=new Date(at),day=anchor||d.getUTCDate();
@@ -146,13 +164,13 @@ const Commerce = (() => {
     return capture;
   }
   // Purchases may earn affiliate commission, but never Viral Upsell reward credit.
-  function checkout(s, catalog, {key, buyer, items, provider, via, source='market', monthly=false, coupon='', now=Date.now()}) {
+  function checkout(s, catalog, {key, buyer, items, provider, via, source='market', monthly=false, coupon='', bumpId='', now=Date.now()}) {
     const prior=s.orders.find(o=>o.key===key);
     if(prior) return prior;
     const products=items.map(p=>catalog.find(x=>x.id===p));
     if(!key || !buyer || !products.length || products.some(p=>!p) ||
        new Set(items).size!==items.length || !methods.includes(provider)) throw Error('Invalid checkout');
-    const pricing=quote(s,products,{monthly,coupon,now});
+    const pricing=quote(s,products,{monthly,coupon,bumpId,now});
     if(pricing.reason) throw Error(pricing.reason+' · remove or replace it');
     if(monthly&&!pricing.plan) throw Error('No monthly plan in cart');
     const payment=gateways[provider].capture(pricing.total);
@@ -231,6 +249,6 @@ const Commerce = (() => {
       }
     }
   }
-  return {id,fresh,hydrate,quote,cancel,renew,isEmailReward,mode,signup,verify,leadRows,campaignEvent,methods,aliases,enroll,rates,goal,live,link,addLink,visit,checkout,progress,upgrade,refund,note};
+  return {id,fresh,hydrate,configureBump,availableBump,quote,cancel,renew,isEmailReward,mode,signup,verify,leadRows,campaignEvent,methods,aliases,enroll,rates,goal,live,link,addLink,visit,checkout,progress,upgrade,refund,note};
 })();
 if(typeof module!=='undefined') module.exports=Commerce;

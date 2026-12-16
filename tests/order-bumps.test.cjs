@@ -1,0 +1,50 @@
+const test=require('node:test');
+const assert=require('node:assert/strict');
+const E=require('../site/engine.js');
+const catalog=[{id:'cutroom',price:39,plan:{cents:1500}},{id:'wave',price:24}];
+const buy=(s,options={})=>E.checkout(s,catalog,{key:E.id(),buyer:'Alex',items:['cutroom'],provider:'Stripe',...options});
+test('a seller enables an extra for one listing; nothing is selected by default',()=>{
+  const s=E.fresh();
+  const extra=E.configureBump(s,catalog,{enabled:true,product:'wave',name:'Audio Export Notes',cents:825});
+  assert.equal(E.availableBump(s,[catalog[0]]),null);
+  assert.equal(E.availableBump(s,[catalog[1]]).id,extra.id);
+  assert.equal(buy(s,{items:['wave']}).payment.cents,2400);
+  assert.equal(buy(s,{bumpId:extra.id,items:['wave']}).payment.cents,3225);
+  assert.throws(()=>buy(s,{bumpId:extra.id}),/checkout extra changed/);
+  const off=E.configureBump(s,catalog,{...extra,enabled:false});
+  assert.equal(E.availableBump(s,[catalog[1]]),null);
+  assert.throws(()=>buy(s,{bumpId:off.id,items:['wave']}),/checkout extra changed/);
+});
+test('order totals snapshot only the authorized cents; edited price requires fresh opt-in',()=>{
+  const s=E.fresh(), initial=s.bumpOffer;
+  const order=buy(s,{bumpId:initial.id,bumpCents:1});
+  assert.equal(order.payment.cents,4600);
+  assert.equal(order.pricing.bump.cents,700);
+  assert.equal(order.items.length,1);
+  E.configureBump(s,catalog,{...initial,name:'New edition',cents:1250});
+  assert.equal(order.pricing.bump.name,'Creator Launch Checklist');
+  assert.equal(order.pricing.bump.cents,700);
+  assert.equal(buy(s,{key:order.key,bumpId:initial.id}),order);
+  assert.throws(()=>buy(s,{bumpId:initial.id}),/checkout extra changed/);
+  assert.equal(s.orders.length,1);
+  assert.throws(()=>E.configureBump(s,catalog,{...initial,cents:9.99}),/name and price/);
+  assert.throws(()=>E.configureBump(s,catalog,{...initial,product:'bogus'}),/eligible product/);
+});
+test('monthly first-payment coupon, renewals, affiliate commissions and refund treat the extra independently',()=>{
+  const s=E.fresh(), a=E.enroll(s,'Sam'),b=E.enroll(s,'Jo',a.invite,true);
+  const partner=E.addLink(s,'partner','cutroom',undefined,b.alias);
+  const o=buy(s,{monthly:true,coupon:'FIRST20',bumpId:s.bumpOffer.id,via:partner.code});
+  assert.equal(o.pricing.subtotal,1500);
+  assert.equal(o.pricing.discount,300);
+  assert.equal(o.payment.cents,1900);
+  assert.deepEqual(o.commissions.map(x=>x.cents),[240,60]);
+  const r=E.renew(s,o.id,o.subscription.nextAt);
+  assert.equal(r.cents,1500);
+  assert.equal(E.upgrade(s,o.id,'Stripe').cents,2000);
+  E.refund(s,o.id);
+  assert.ok(o.refunded);
+  assert.equal(o.pricing.bump.cents,700); // audit snapshot, not a remaining balance
+  assert.equal(s.events.filter(e=>e.event.endsWith('commission reversed')).length,2);
+  assert.throws(()=>E.renew(s,o.id,o.subscription.nextAt),/not active/);
+  assert.equal(E.progress(s,o).count,0);
+});

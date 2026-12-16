@@ -290,3 +290,13 @@ progress{height:13px;width:100%}
 .affiliateInvite summary:hover{color:var(--signal)}
 
 .referralOffer p{margin:4px 0 6px}
+
+.bumpPanel{border:1px solid var(--line);border-radius:12px;padding:4px 14px 12px;background:var(--panel)}
+.bumpPanel legend{padding:0 6px}
+.bumpChoice{display:flex;align-items:center;gap:9px;padding:12px 9px;border:1px solid var(--control);
+ border-radius:9px;background:var(--inset);cursor:pointer;min-height:44px}
+.bumpChoice:has(:checked){border-color:var(--signal);background:var(--signal-wash)}
+.bumpChoice input{accent-color:var(--signal);width:17px;height:17px;flex:none}
+.bumpPanel>small{margin-top:8px}
+.bumpGrid{display:grid;grid-template-columns:1fr 1fr minmax(120px,.6fr);gap:12px;margin-bottom:9px}
+@media(max-width:700px){.bumpGrid{grid-template-columns:1fr;gap:2px}}
