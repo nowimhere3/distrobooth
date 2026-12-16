@@ -7,6 +7,7 @@ The public URL list is deliberately short. The demo is an explanation of how a c
 | Relative URL | Reader's task | Structured data |
 | --- | --- | --- |
 | `./` | Try a verified referral and an affiliate sale | WebPage |
+| `viral-upsell/` | Compare a buyer reward, order bump and affiliate commission, then rehearse a verified signup | WebPage |
 | `blog/` | Choose a checkout question | Blog |
 | `blog/verified-referral-rewards/` | Reward confirmed email referrals without paying for clicks | BlogPosting |
 | `blog/affiliate-commission-holds/` | Schedule commissions around refunds | BlogPosting |
@@ -15,6 +16,12 @@ The public URL list is deliberately short. The demo is an explanation of how a c
 Each URL serves HTML with a distinct title, description, canonical, Open Graph fields and a matching JSON-LD object. Guides have one main question, a direct answer, a worked example, links to evidence, publication date, organizational byline, a related article and a demo path. No JavaScript, cookies or sign-in required to read. Use the public directory URLs, not the offline download, in campaigns. The download includes local copies of all guides and needs JS.
 
 A fragment such as `#/orders` is a **view inside the same document**. No unique page or indexing guarantee exists for these states. The sitemap never enumerates simulator states, fictional listings, links containing tokens, test receipts, votes or filters. The live DOM labels fictional and transactional sections with `data-nosnippet` as a snippet control, not access control. No Product, Review, AggregateRating, FAQ or merchant markup. No live seller records belong in static HTML, metadata, URLs or public assets. Future private pages must require server authorization; for separately served non-public documents use appropriate indexing controls as well. Never use robots rules as privacy protection.
+
+### Viral Upsell walkthrough
+
+The marketplace links to `viral-upsell/` both in the no-script introduction and in the interactive hero. The blog and its guides link there too. The feature page is readable without a script. Its `#compare` and `#walkthrough` anchors stay on the page. **Open marketplace demo** returns to Discover; **Try the Viral Upsell** starts the actual local simulation. Order bumps are a comparison only. The friend uses a fictional identity, not an email address. Verification, claiming and commissions are simulations. The feature page does not enroll anyone or send marketing.
+
+Edit [tools/viral-upsell.cjs](../tools/viral-upsell.cjs) for this page. Keep its illustrative thresholds aligned with the default demo in `site/engine.js`. Rebuild after changing the copy or brand. Browser tests cover six public URLs, same-page anchors without scripts and a keyboard-only referral walkthrough including the free receipt on both the local server and portable file. The file uses `#/viral-upsell` for offline navigation only.
 
 ## Editorial source and release
 

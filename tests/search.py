@@ -25,7 +25,7 @@ def crawl(browser, start):
     """Compare the sitemap with the actual HTML links; JavaScript deliberately off."""
     page = browser.new_page(java_script_enabled=False, viewport={'width': 320, 'height': 900})
     locations = sitemap_locations()
-    assert len(set(locations)) == len(locations) >= 5
+    assert len(set(locations)) == len(locations) >= 6
     base = locations[0]
     assert base.startswith('https://') and '#' not in base and '?' not in base
     seen, titles, snippets = set(), set(), set()
@@ -51,6 +51,14 @@ def crawl(browser, start):
         assert page.locator('h1').count() == 1
         assert page.locator('.answer').is_visible()
         assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
+        if local == start + 'viral-upsell/':
+            assert schema['@type'] == 'WebPage'
+            expect(page.locator('dt')).to_have_text(['Order bump', 'Viral Upsell', 'Affiliate commission'])
+            expect(page.locator('.rewardCard strong')).to_have_text(['$20', '$10', 'Free'])
+            assert page.locator('script:not([type="application/ld+json"])').count() == 0
+            for anchor in ('compare', 'walkthrough'):
+                page.locator(f'a[href="#{anchor}"]').click()
+                expect(page.locator('#' + anchor)).to_be_in_viewport()
         if schema['@type'] == 'BlogPosting':
             assert schema['headline'] == page.locator('h1').inner_text()
             assert schema['datePublished'] == page.locator('time').get_attribute('datetime')
@@ -70,7 +78,7 @@ def navigate(browser, start, width):
     page.set_default_timeout(3000)
     page.goto(start)
     page.get_by_role('link', name='Blog', exact=True).first.click()
-    expect(page.locator('.guideCard')).to_have_count(len(sitemap_locations()) - 2)
+    expect(page.locator('.guideCard')).to_have_count(sum('/blog/' in url and not url.endswith('/blog/') for url in sitemap_locations()))
     page.locator('.guideCard').first.click()
     expect(page.locator('article h1')).to_contain_text('email referrals')
     assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
@@ -96,6 +104,58 @@ def navigate(browser, start, width):
     page.close()
 
 
+
+def feature(browser, start, width):
+    page = browser.new_page(viewport={'width': width, 'height': 860})
+    page.set_default_timeout(3000)
+    errors = []
+    page.on('pageerror', lambda e: errors.append(str(e)))
+    page.on('request', lambda req: None if req.url.startswith(start) else errors.append(req.url))
+
+    def use(target):
+        expect(target).to_be_visible()
+        assert page.evaluate('document.documentElement.scrollWidth <= innerWidth'), page.url
+        for _ in range(40):
+            page.keyboard.press('Tab')
+            if target.evaluate('el=>el===document.activeElement'):
+                assert target.evaluate('el=>getComputedStyle(el).outlineStyle != "none"')
+                page.keyboard.press('Enter')
+                return
+        raise AssertionError(f'Cannot tab to {target} on {page.url}')
+
+    def action(key):
+        use(page.locator(f'[data-do="{key}"]').first)
+
+    page.goto(start)
+    use(page.locator('.rewardLearn'))
+    expect(page.locator('.rewardStory h1')).to_have_text('What is a Viral Upsell?')
+    use(page.get_by_role('link', name='Compare options'))
+    expect(page.locator('#compare')).to_be_focused()
+    page.go_back()
+    use(page.get_by_role('link', name='Walk through the demo'))
+    expect(page.locator('#walkthrough')).to_be_focused()
+    use(page.get_by_role('link', name='Open marketplace demo'))
+    action('preview-viral')
+    expect(page.locator('.milestones b')).to_have_text('$20 now')
+    action('join')
+    action('friend')
+    use(page.locator('#signup button'))
+    expect(page.locator('main h1')).to_have_text('Verification pending')
+    action('verify')
+    use(page.get_by_role('link', name='View referrer progress'))
+    expect(page.locator('.milestones strong')).to_have_text('1 verified email signup')
+    for count, price in [(5, '$10'), (10, 'Free')]:
+        action('milestone')
+        expect(page.locator('.milestones strong')).to_have_text(f'{count} verified email signups')
+        expect(page.locator('.milestones b')).to_have_text(f'{price} now')
+    action('upgrade')
+    expect(page.locator('main')).to_contain_text('Campaign pack')
+    expect(page.locator('main')).to_contain_text('Receipt')
+    assert not errors, errors
+    print('PASS: keyboard feature page → sample order → simulated verification → free receipt', width, start)
+    page.close()
+
+
 if __name__ == '__main__':
     with tempfile.TemporaryDirectory() as temp, ThreadingHTTPServer(
             ('127.0.0.1', 0), partial(Quiet, directory=str(root))) as httpd:
@@ -108,6 +168,7 @@ if __name__ == '__main__':
             crawl(browser, start)
             for url in (start, bundle.as_uri()):
                 for w in (320, 390, 1280):
+                    feature(browser, url, w)
                     navigate(browser, url, w)
             browser.close()
         httpd.shutdown()

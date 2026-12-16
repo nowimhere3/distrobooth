@@ -323,3 +323,44 @@ progress{height:13px;width:100%}
  .guide .flow div{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:9px 13px}
  .guide .flow b{font-size:21px}
 }
+
+/* A static punch card presents three states of the same upgrade, not a live counter. */
+.rewardLearn{display:inline-block;padding:10px 0;font-size:14px;color:var(--signal);text-decoration:underline;text-underline-offset:4px}
+.guide.featureGuide{max-width:none}
+.rewardStory{font-size:17px;line-height:1.65}
+.rewardStory h2{margin:15px 0;text-wrap:balance;scroll-margin:20px}
+.rewardLead{display:grid;grid-template-columns:minmax(0,1fr) minmax(365px,.88fr);gap:clamp(24px,5vw,60px);align-items:center;margin-bottom:48px}
+.rewardLead .actions{flex-wrap:wrap;font-size:15px;gap:16px}
+.rewardLead .rewardCard{margin:0;padding:clamp(18px,2.4vw,32px);box-shadow:inset 0 1px 0 #ffffff16,0 18px 36px #0003}
+.rewardCard h2{margin:6px 0 20px}
+.rewardCard ol{padding:0;list-style:none;border-block:1px dashed var(--control);margin:0 0 18px}
+.rewardCard li{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:17px 0;font-size:15px}
+.rewardCard li+li{margin:0;border-top:1px solid var(--line)}
+.rewardCard li div:last-child{text-align:right}
+.rewardCard strong{font-size:30px;line-height:1.1;letter-spacing:-.04em}
+.rewardCard li:last-child strong{color:var(--green)}
+.rewardCard figcaption{font-size:13px}
+.punches{display:flex;gap:4px;margin-top:8px}
+.punches i{width:16px;height:16px;border-radius:50%;background:var(--signal);color:var(--signal-ink);font:bold 12px/16px system-ui;text-align:center}
+.punches i:nth-child(6){margin-left:5px}
+.punches i:empty{background:var(--canvas);border:1px solid var(--control)}
+.punches i:nth-child(n+6):not(:empty){background:var(--green)}
+.rewardStory dl{margin:0 0 40px}
+.rewardStory dl div{display:grid;grid-template-columns:1fr 3fr;gap:14px;border-top:1px solid var(--line);padding:20px 0}
+.rewardStory dt{font-weight:700}
+.rewardStory dd{margin:0;color:#ced0d4}
+.rewardStory aside{margin-bottom:40px}
+.rewardStory aside ol{max-width:72ch;margin:20px 0 26px}
+.rewardStory li::marker{color:var(--signal);font-weight:700}
+.rewardStory aside p{margin-bottom:0;font-size:14px}
+.rewardStory>p{max-width:75ch}
+@media(max-width:820px){
+ .rewardLead{grid-template-columns:1fr;margin-bottom:32px}
+ .rewardStory dl div{grid-template-columns:1fr;gap:6px}
+}
+@media(max-width:400px){
+ .rewardCard li{font-size:14px}
+ .rewardCard small{font-size:11px}
+ .punches{gap:3px}
+ .punches i{width:11px;height:11px;font-size:9px;line-height:11px}
+}

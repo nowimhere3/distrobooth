@@ -98,7 +98,8 @@ function market(){
     <p>After checkout, customers can refer people they know. Their friends sign up and verify their email, with no purchase required. Five verified signups unlock 50% off the upgrade. Ten make it free.</p>
     <div class="actions">${btn('preview-viral','Try the Viral Upsell '+icon('right'),'primary','sprout')}
     ${btn('report-for','See seller tracking','light','sprout')}</div>
-    <small>Sandbox preview · Starts from a sample completed order.</small></div>
+    <small>Sandbox preview · Starts from a sample completed order.</small>
+    <a class="rewardLearn" href="${$('guide-feature-page')?'#/viral-upsell':'viral-upsell/'}">How the Viral Upsell works →</a></div>
     <div class="viralDiagram" aria-label="Purchase, share, verify and unlock">
       <div class="diagramLabel"><span></span> REWARD CAMPAIGN · DEMO</div>
       <div><i>01</i><span><b>Purchase complete</b><small>No change to the original sale</small></span>${icon('check',17)}</div>
@@ -376,8 +377,8 @@ function render(top=false){
   const o=state.orders.find(x=>x.id===current);
   if(view==='market') body=market();
   // Only the single-file download embeds these templates; hosted guides are real HTML.
-  if(view==='blog'){
-    const guide=$('guide-'+(current||'index'));
+  if(view==='blog'||view==='viral-upsell'){
+    const guide=view==='viral-upsell'?$('guide-feature-page'):$('guide-'+(current||'index'));
     if(guide instanceof HTMLTemplateElement){
       body=guide.innerHTML;
       document.title=guide.dataset.title;
@@ -397,9 +398,12 @@ function render(top=false){
       view==='reward'||E.progress(state,o).code?reward(o):offer(o);
   }
   if(!body) body=empty('Not available here','Demo orders only exist in the browser that made them.',link('market','Explore launches','btn dark'));
-  if(view!=='market'&&view!=='blog') body='<div data-nosnippet>'+body+'</div>';
+  if(view!=='market'&&view!=='blog'&&view!=='viral-upsell') body='<div data-nosnippet>'+body+'</div>';
   $('content').innerHTML='<div class="wrap">'+(temporary?'<p class="notice">Storage unavailable. This preview is temporary.</p>':'')+body+'</div>';
   tick();
+  if(top&&view==='viral-upsell'&&['compare','walkthrough'].includes(current)&&$(current)){
+    $(current).focus();$(current).scrollIntoView();return;
+  }
   if(top){$('content').focus({preventScroll:true});window.scrollTo(0,0);}
 }
 function begin(id,origin='market'){

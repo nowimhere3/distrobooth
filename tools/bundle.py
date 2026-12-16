@@ -6,9 +6,11 @@ page = (base / 'index.html').read_text(encoding='utf8')
 # Keep guide reading and return-to-demo links local in the single HTML download.
 # Hosted pages keep clean directory URLs and do not contain any of this markup.
 templates = []
-for file in sorted((base / 'blog').rglob('index.html')):
+for file in [*sorted((base / 'blog').rglob('index.html')), base / 'viral-upsell/index.html']:
     route = file.parent.relative_to(base).as_posix() + '/'
     key = file.parent.name if route != 'blog/' else 'index'
+    if route == 'viral-upsell/':
+        key = 'feature-page'
     article = file.read_text(encoding='utf8')
     title = article.split('<title>', 1)[1].split('</title>', 1)[0]
     body = article.split('<main id="content" tabindex="-1"><div class="wrap">', 1)[1].split('</div></main>', 1)[0]
@@ -16,6 +18,8 @@ for file in sorted((base / 'blog').rglob('index.html')):
         target = urlsplit(urljoin('/'+route, match[1]))
         if target.scheme or target.netloc:
             return match[0]
+        if route == 'viral-upsell/' and match[1].startswith('#'):
+            return 'href="#/viral-upsell/' + target.fragment + '"'
         dest = target.fragment.lstrip('/') or target.path.strip('/')
         return 'href="#/' + dest + '"'
     body = re.sub(r'href="([^"]+)"', convert, body)
