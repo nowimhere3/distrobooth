@@ -17,6 +17,9 @@ def check(browser, url, width):
         assert page.locator(".viralDiagram b").all_inner_texts() == [
             "Dream it.", "Build it.", "Sell it.", "Scale it."
         ]
+        intro = page.locator(".viralIntro")
+        expect(intro).to_contain_text("You choose the reward and how many verified signups unlock it.")
+        assert not any(x in intro.inner_text() for x in ("50%", "5 verified", "10 verified", "Five verified", "Ten make"))
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
         for action, destination in [
             ("preview-viral", "Earn your campaign pack"),

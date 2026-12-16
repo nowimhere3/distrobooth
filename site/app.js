@@ -125,14 +125,11 @@ function launchStack(){
 }
 function market(){
   const f=CATALOG[0];
-  const sample=E.mode(state,'sprout')==='hybrid'?
-    '50 points with at least one verified signup: 50% off. 10 verified signups: free.':
-    `${E.goal.half} verified signups: 50% off. ${E.goal.free} verified signups: free.`;
   return `<section class="viralHero" aria-labelledby="market-title">
     <div class="viralIntro"><div class="eyebrow">The idea-to-income platform</div>
     <h1 id="market-title">Give buyers a<br> reason to <span>share.</span></h1>
     <p>Buyers share a link after checkout. Friends sign up and verify their email without making a purchase. You get new leads. Buyers can earn a discount on a one-time upgrade.</p>
-    <strong class="sampleTerms">${sample}</strong>
+    <strong class="sampleTerms">You choose the reward and how many verified signups unlock it. Offer a discount or make the upgrade free.</strong>
     <div class="actions">${btn('preview-viral','Try the Viral Upsell '+icon('right'),'primary','sprout')}
     ${btn('report-for','See seller tracking','light','sprout')}</div>
     <small>Sample order only. No charges or emails.</small></div>
