@@ -290,3 +290,13 @@ progress{height:13px;width:100%}
 .affiliateInvite summary:hover{color:var(--signal)}
 
 .referralOffer p{margin:4px 0 6px}
+
+.entitlementStatus{display:inline-flex;border:1px solid var(--line);background:var(--inset);border-radius:999px;
+ color:var(--muted);font-size:13px;font-weight:650;padding:4px 10px}
+.entitlementStatus.active{color:var(--green);background:#223a31}
+.entitlementStatus.revoked,.entitlementStatus.expired,.entitlementStatus.refunded{color:var(--signal)}
+.entitlementRow{display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:14px 0;border-bottom:1px solid var(--line)}
+.entitlementRow .grow{min-width:190px}
+.entitlementRow .actions{gap:10px;flex-wrap:wrap}
+.delivery output{padding:8px 0}
+@media(max-width:600px){.entitlementRow .actions{flex-basis:100%}}

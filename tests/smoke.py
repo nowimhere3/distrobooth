@@ -192,10 +192,60 @@ def run(browser, url, width):
         act('pay')
         click('Skip everything and view receipt')
         text('FIRST20 · first month only')
+        text('Sandbox fulfillment')
+        key_input = page.get_by_role('textbox', name='Your demo software key')
+        key=key_input.input_value()
+        assert key.startswith('DB-DEMO-')
+        click('Check demo key access')
+        text('Sandbox validation: Active.')
         click('Simulate next monthly renewal')
         text('· Renewal')
+        assert key_input.input_value()==key
         click('Cancel demo subscription')
         text('Canceled · no future renewals')
+        text('Software access stays active until')
+        assert find('[data-do=renew]').count()==0
+        page.reload()
+        assert key_input.input_value()==key
+        receipt=page.url
+        record=receipt.split('/')[-1]
+        cutoff=page.evaluate('''id=>JSON.parse(localStorage.getItem("marketplace.lab.v2")).orders.find(o=>o.id===id).entitlement.paidThrough''',record)
+        from datetime import datetime,timezone
+        page.clock.set_fixed_time(datetime.fromtimestamp(cutoff/1000,tz=timezone.utc))
+        page.reload()
+        text('Expired')
+        assert key_input.count()==0
+        page.clock.set_fixed_time(datetime.now(timezone.utc))
+        # Compare refunds and a deliberate seller revoke on two distinct test subscriptions.
+        click('Discover')
+        click('Try checkout')
+        find('input[name=billing][value=month]').check()
+        act('pay')
+        click('Skip everything and view receipt')
+        revoked_receipt=page.url
+        suffix=key_input.input_value()[-6:]
+        click('Seller lab')
+        find('#keyQuery').fill(suffix)
+        expect(find('.entitlementRow')).to_have_count(1)
+        click('Revoke access')
+        expect(find('.entitlementStatus')).not_to_have_count(0)
+        click('Confirm revoke + stop renewals')
+        text('Revoked by seller')
+        page.goto(revoked_receipt)
+        text('Revoked by seller')
+        assert key_input.count()==0
+        assert find('[data-do=renew]').count()==0
+        click('Discover')
+        click('Try checkout')
+        find('input[name=billing][value=month]').check()
+        act('pay')
+        click('Skip everything and view receipt')
+        refund_receipt=page.url
+        click('Seller lab')
+        act('refund')  # newest order in the order ledger
+        page.goto(refund_receipt)
+        text('Access revoked · refund')
+        assert key_input.count()==0
         assert find('[data-do=renew]').count()==0
         click('Seller lab')
         click('Set cutoff 10 minutes from now')

@@ -6,7 +6,7 @@ const cash=c=>'$'+(c/100).toFixed(2).replace('.00','');
 const STORE='marketplace.lab.v2';
 let state=E.fresh(), temporary=false, filter='All', query='', sort='Top', selected='cutroom';
 let buyer='Alex', via='', method='Stripe', source='market', key=E.id(), pending='';
-let monthly=false, coupon='', report='generated', demoVisitor='';
+let monthly=false, coupon='', report='generated', demoVisitor='', keyQuery='';
 const shortDate=t=>new Intl.DateTimeFormat(undefined,{dateStyle:'medium',timeStyle:'short'}).format(t);
 const inputDate=t=>{const d=new Date(t);return new Date(t-d.getTimezoneOffset()*60000).toISOString().slice(0,16);};
 let view='market', current='', toastTimer;
@@ -261,17 +261,68 @@ function reward(o){
       ${link('receipt/'+o.id,code?'View receipt':'No thanks · View receipt','btn text full')}</div>
     </div>`;
 }
+const accessLabel={active:'Active',expired:'Expired',refunded:'Access revoked · refund',revoked:'Revoked by seller',unissued:'No key issued',invalid:'Invalid for this product'};
+function accessBadge(status){
+  return `<span class="entitlementStatus ${status}">${accessLabel[status]}</span>`;
+}
+function delivery(o){
+  const sub=o.subscription;
+  if(!sub) return '';
+  const status=E.access(o), e=o.entitlement, p=product(sub.product);
+  if(!e && (o.refunded||sub.nextAt<=Date.now())) return '';
+  return `<section class="box delivery" aria-labelledby="software-delivery-title">
+    <div class="line wrapline"><div class="grow"><div class="eyebrow">Sandbox fulfillment</div>
+    <h2 id="software-delivery-title">Software key</h2></div>${accessBadge(status)}</div>
+    <p>${p.name} subscription · Order #${esc(o.id.slice(0,6))}. This is a test receipt, not a real key or software download. Nothing is emailed.</p>
+    ${e?`<p class="notice"><strong>${status==='active'?'Access paid through':'Last paid-through date'}</strong><br>${esc(shortDate(e.paidThrough))}</p>`:
+      `<p class="notice">This older subscription doesn't have a test key yet. Its paid-through date stays the same.</p>
+        ${btn('issue-license','Issue a demo key','light full',o.id)}`}
+    ${status==='active'?`<label class="field">Your demo software key<span class="linkField">
+      <input readonly aria-label="Your demo software key" value="${esc(e.key)}">${btn('copy',icon('copy',17)+' Copy','dark',e.key,'data-copy-label="Demo key copied"')}</span></label>
+      ${btn('check-license','Check demo key access','light',o.id)}<output id="keyCheck" class="tiny" aria-live="polite"></output>`:''}
+    ${status==='revoked'||status==='refunded'?'<p class="tiny">This key cannot activate anything, and no future renewals will run.</p>':''}
+  </section>`;
+}
+function licenseRows(){
+  const q=keyQuery.trim().toLowerCase();
+  const subscriptions=state.orders.filter(o=>o.entitlement || (o.subscription&&!o.refunded&&o.subscription.nextAt>Date.now()));
+  const matching=subscriptions.filter(o=>{
+    const e=o.entitlement,sku=product(o.subscription.product);
+    return !q||[o.id,e?.id,e?.key.slice(-6),sku.name,accessLabel[E.access(o)]].some(x=>x?.toLowerCase().includes(q.replace(/^#/,'')));
+  });
+  return matching.length?matching.map(o=>{
+    const status=E.access(o),e=o.entitlement,p=product(o.subscription.product);
+    return `<div class="entitlementRow">
+      <div class="grow"><b>${p.name} · #${esc(o.id.slice(0,6))}</b>
+        <small>${e?'Key ending '+esc(e.key.slice(-6)):'Older receipt · no key'} · Paid through ${esc(shortDate(e?.paidThrough||o.subscription.nextAt))}</small></div>
+      ${accessBadge(status)}
+      <div class="actions">
+       ${link('receipt/'+o.id,'Open receipt','btn text')}
+       ${status==='active'?btn('revoke-license','Revoke access','light',o.id):''}
+      </div></div>`;
+  }).join(''):`<p>${q?'No matching test entitlements.':'No entitlements yet. Try a paid demo subscription.'}</p>`;
+}
+function licenseLab(){
+  const count=state.orders.filter(o=>E.access(o)==='active').length;
+  return `<section id="software-keys" class="box">
+    <div class="line wrapline"><div class="grow"><div class="eyebrow">Seller tool · Sandbox</div><h2>Software keys</h2></div>
+    <small>${count} active</small></div>
+    <p>Find a test entitlement by order ID, key suffix, product or access status. Cancellation keeps access through the paid period. Revocation or an original-order refund ends access immediately and stops renewals.</p>
+    <label class="field">Find software access<input id="keyQuery" type="search" maxlength="48" value="${esc(keyQuery)}" placeholder="Order ID, key suffix, product or status" autocomplete="off"></label>
+    <div id="licenseResults">${licenseRows()}</div></section>`;
+}
 function subscriptions(o){
   const sub=o.subscription;
   if(!sub) return '';
-  const canceled=sub.cancelledAt||o.refunded;
+  const canceled=sub.cancelledAt!=null||o.refunded;
   return `<section class="box"><h2>Demo subscription</h2>
     <p>${product(sub.product).name} · ${cash(sub.cents)}/month · ${canceled?'Canceled · no future renewals':'Active'}</p>
     ${!canceled?`<p class="tiny">Next billing date: ${esc(shortDate(sub.nextAt))}. This is a simulation only; nothing will run automatically.</p>
       ${btn('renew','Simulate next monthly renewal','light full',o.id)}
       ${btn('cancel-plan','Cancel demo subscription','text full',o.id)}`:''}
+    ${canceled&&!o.refunded&&E.access(o)==='active'?`<p class="notice">Software access stays active until ${esc(shortDate(o.entitlement.paidThrough))}. No further charges.</p>`:''}
     ${sub.renewals.map(r=>`<div class="line"><span class="grow">${esc(shortDate(r.at))} · Renewal</span><b>${cash(r.cents)}</b></div>`).join('')}
-    <p class="tiny">No coupon, affiliate commission or referral credit on renewals. A first-order refund does not reverse later renewal history.</p>
+    <p class="tiny">No coupon, affiliate commission or referral credit on renewals. An original-order refund disables the test key immediately but does not erase historical renewals.</p>
     </section>`;
 }
 function receipt(o){
@@ -288,7 +339,7 @@ function receipt(o){
     <p class="notice">${o.refunded?'Reversed. This order no longer earns referral credit.':o.reason?esc(o.reason)+' · no referral credit.':valid?'Archived purchase attribution · not counted as a verified email signup.':'Source: '+esc(o.source)+' · simulated order only.'}</p>
     ${sponsor&&E.live(state,sponsor)?link('reward/'+sponsor,'View referrer progress '+icon('right'),'btn dark full'):''}
     ${!o.upgrade&&!o.refunded?link(next+'/'+o.id,'View optional upgrade','btn light full'):''}
-    ${link('market','Discover more','btn text full')}</div>${subscriptions(o)}</div>`;
+    ${link('market','Discover more','btn text full')}</div>${delivery(o)}${subscriptions(o)}</div>`;
 }
 function orders(seller=false) {
   return state.orders.length?state.orders.map(o=>`<div class="orderLine">
@@ -361,6 +412,7 @@ function seller(){
     <button class="btn light full">Submit for demo review</button></form>
     ${state.drafts.map(d=>`<div class="notice"><b>${esc(d.name)} · $${esc(d.price)}</b><br>${esc(d.line)}<br>Pending review · local only</div>`).join('')}</section></div>
     ${launchForm()}
+    ${licenseLab()}
     <section class="box"><h2>Order ledger</h2><small>Refunding the original buyer order deactivates its reward link. Affiliate commission reversals appear below.</small>${orders(true)}</section>
     ${commissionLog()}
     <section class="box"><h2>Event log</h2>${state.events.slice(0,60).map(e=>`<div class="event"><small>${new Date(e.time).toLocaleTimeString()}</small><b>${esc(e.event)}</b><span>${esc(e.detail)}</span></div>`).join('')||'<p>No activity yet.</p>'}</section>
@@ -448,7 +500,19 @@ document.addEventListener('click',async e=>{
       case 'launch-end':state.launches.cutroom=Date.now();toast('Launch offer expired');break;
       case 'launch-clear':delete state.launches.cutroom;toast('Cutoff removed · coupon active');break;
       case 'renew':E.renew(state,v,o.subscription.nextAt);toast('Simulated a full-price monthly renewal');break;
-      case 'cancel-plan':E.cancel(state,v);toast('Demo subscription canceled');break;
+      case 'cancel-plan':E.cancel(state,v);toast('Renewals canceled · access through the paid period');break;
+      case 'issue-license':E.issueLicense(state,v);toast('Demo key issued');break;
+      case 'check-license':{
+        const result=$('keyCheck');
+        const status=E.checkLicense(state,{key:o.entitlement.key,product:o.subscription.product});
+        result.textContent='Sandbox validation: '+accessLabel[status]+'.';
+        return;
+      }
+      case 'revoke-license':
+        if(b.dataset.confirm!=='yes'){
+          b.dataset.confirm='yes';b.textContent='Confirm revoke + stop renewals';return;
+        }
+        E.revokeLicense(state,v);toast('Access revoked · demo renewals stopped');break;
       case 'clear-coupon':coupon='';break;
       case 'revisit':
         E.visit(state,via,current,demoVisitor);toast('Repeat visit recorded · no extra points');break;
@@ -476,7 +540,7 @@ document.addEventListener('click',async e=>{
         E.addLink(state,'reward',o.items[0],v);break;
       case 'partner':go('partners');return;
       case 'copy':
-        try{await navigator.clipboard.writeText(v);toast('Link copied');}
+        try{await navigator.clipboard.writeText(v);toast(b.dataset.copyLabel||'Link copied');}
         catch{const field=b.parentNode.querySelector('input');field.focus();field.select();toast('Select Copy to copy the link');}
         return;
       case 'friend':
@@ -499,7 +563,7 @@ document.addEventListener('click',async e=>{
           b.dataset.confirm='yes';b.textContent='Confirm: erase demo orders, links, votes and drafts';return;
         }
         state=E.fresh();filter='All';query='';via='';source='market';sort='Top';
-        buyer='Alex';key=E.id();selected='cutroom';method='Stripe';pending='';monthly=false;coupon='';report='generated';
+        buyer='Alex';key=E.id();selected='cutroom';method='Stripe';pending='';monthly=false;coupon='';report='generated';keyQuery='';
         save();render(true);toast('Demo reset');return;
       default:return;
     }
@@ -512,6 +576,7 @@ document.addEventListener('click',async e=>{
 });
 document.addEventListener('input',e=>{
   if(e.target.id==='query'){query=e.target.value;$('results').innerHTML=rows();}
+  if(e.target.id==='keyQuery'){keyQuery=e.target.value;$('licenseResults').innerHTML=licenseRows();}
 });
 document.addEventListener('change',e=>{
   const t=e.target;

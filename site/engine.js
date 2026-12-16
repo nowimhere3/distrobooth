@@ -126,10 +126,45 @@ const Commerce = (() => {
     d.setUTCDate(Math.min(day,max));
     return d.getTime();
   }
+  // DEMO ONLY. A browser-local fixture is not a product key or proof of identity.
+  function issueLicense(s,orderId,now=Date.now()){
+    const o=live(s,orderId),sub=o?.subscription;
+    if(!sub || o.payment.mode!=='simulated') throw Error('No eligible simulated paid subscription');
+    if(o.entitlement) return o.entitlement;
+    if(!Number.isFinite(now)||sub.nextAt<=now) throw Error('The paid access period has ended');
+    o.entitlement={
+      id:id(),orderId,product:sub.product,key:'DB-DEMO-'+id()+id(),
+      issuedAt:now,paidThrough:sub.nextAt,
+    };
+    note(s,'Test entitlement issued',o.id.slice(0,6)+' · '+sub.product);
+    return o.entitlement;
+  }
+  function access(o,now=Date.now()){
+    const e=o?.entitlement;
+    if(!e) return 'unissued';
+    if(o.refunded) return 'refunded';
+    if(e.revokedAt!=null) return 'revoked';
+    return now>=e.paidThrough?'expired':'active';
+  }
+  function checkLicense(s,{key,product,now=Date.now()}){
+    if(!/^DB-DEMO-[a-f0-9]{32}$/.test(key)||!Number.isFinite(now)) return 'invalid';
+    const o=s.orders.find(o=>o.entitlement?.key===key && o.entitlement.product===product);
+    return o?access(o,now):'invalid';
+  }
+  function revokeLicense(s,orderId,now=Date.now()){
+    const o=live(s,orderId);
+    if(!o?.entitlement) throw Error('No test entitlement to revoke');
+    if(o.entitlement.revokedAt==null){
+      o.entitlement.revokedAt=now;
+      cancel(s,o.id,now);
+      note(s,'Test entitlement revoked',o.id.slice(0,6)+' · access ended; renewals stopped');
+    }
+    return o.entitlement;
+  }
   function cancel(s,orderId,now=Date.now()){
     const o=live(s,orderId);
     if(!o?.subscription) throw Error('No active demo subscription');
-    if(!o.subscription.cancelledAt){
+    if(o.subscription.cancelledAt==null){
       o.subscription.cancelledAt=now;
       note(s,'Subscription canceled',orderId.slice(0,6)+' · no future renewals');
     }
@@ -137,11 +172,14 @@ const Commerce = (() => {
   }
   function renew(s,orderId,now){
     const o=live(s,orderId), sub=o?.subscription;
-    if(!sub || sub.cancelledAt) throw Error('Subscription not active');
+    if(!sub || sub.cancelledAt!=null || o.entitlement?.revokedAt!=null) throw Error('Subscription not active');
     if(!Number.isFinite(now)|| now<sub.nextAt) throw Error('Billing date not reached');
     const capture=gateways[o.payment.provider].capture(sub.cents);
-    sub.renewals.unshift({...capture,at:sub.nextAt});
-    sub.nextAt=nextMonth(sub.nextAt,new Date(o.at).getUTCDate());
+    const billingAt=sub.nextAt;
+    sub.renewals.unshift({...capture,at:billingAt});
+    sub.nextAt=nextMonth(billingAt,new Date(o.at).getUTCDate());
+    const e=o.entitlement||issueLicense(s,o.id,billingAt);
+    e.paidThrough=sub.nextAt;
     note(s,'Subscription renewal simulated',orderId.slice(0,6)+' · no coupon or referral credit on renewals');
     return capture;
   }
@@ -182,6 +220,7 @@ const Commerce = (() => {
     if(pricing.plan) order.subscription={product:pricing.plan,nextAt:nextMonth(now),cents:pricing.installment,renewals:[]};
     s.orders.unshift(order);
     note(s,'Order captured',order.id.slice(0,6)+' · '+buyer+' · '+(why||order.source));
+    if(order.subscription) issueLicense(s,order.id,now);
     for(const c of commissions) note(s,'T'+c.tier+' commission simulated',c.alias+' · '+order.id.slice(0,6)+' · $'+(c.cents/100).toFixed(2));
     return order;
   }
@@ -216,6 +255,7 @@ const Commerce = (() => {
     if(!o) return;
     if(o.subscription) cancel(s,orderId);
     o.refunded=true;
+    if(o.entitlement) note(s,'Test entitlement invalidated',o.id.slice(0,6)+' · original order refunded');
     for(const l of s.links.filter(l=>l.order===orderId)) campaignEvent(s,l.product,'Link revoked','Earning order refunded',l.code);
     for(const c of o.commissions) note(s,'T'+c.tier+' commission reversed',c.alias+' · '+orderId.slice(0,6));
     note(s,'Order reversed',orderId.slice(0,6)+' · includes any upgrade');
@@ -231,6 +271,6 @@ const Commerce = (() => {
       }
     }
   }
-  return {id,fresh,hydrate,quote,cancel,renew,isEmailReward,mode,signup,verify,leadRows,campaignEvent,methods,aliases,enroll,rates,goal,live,link,addLink,visit,checkout,progress,upgrade,refund,note};
+  return {id,fresh,hydrate,quote,cancel,renew,issueLicense,access,checkLicense,revokeLicense,isEmailReward,mode,signup,verify,leadRows,campaignEvent,methods,aliases,enroll,rates,goal,live,link,addLink,visit,checkout,progress,upgrade,refund,note};
 })();
 if(typeof module!=='undefined') module.exports=Commerce;
