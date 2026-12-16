@@ -5,6 +5,7 @@ const esc=v=>String(v).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'
 const cash=c=>'$'+(c/100).toFixed(2).replace('.00','');
 const STORE='marketplace.lab.v2';
 let state=E.fresh(), temporary=false, filter='All', query='', sort='Top', selected='cutroom';
+let planFilter='any', pair=[];
 let buyer='Alex', via='', method='Stripe', source='market', key=E.id(), pending='';
 let monthly=false, coupon='', report='generated', demoVisitor='';
 const shortDate=t=>new Intl.DateTimeFormat(undefined,{dateStyle:'medium',timeStyle:'short'}).format(t);
@@ -109,14 +110,53 @@ function market(){
     <div class="actions">${link('p/'+f.id,'Explore product '+icon('right',18),'btn dark')}
     ${btn('demo',icon('cart',18)+' Try checkout','light')}</div></div>${cover()}</section>
     <section class="discover"><div class="listHead"><h2>Discover launches</h2>
-      <label class="search">${icon('find',18)}<input id="query" value="${esc(query)}" placeholder="Search products" type="search" aria-label="Search products"></label>
-    </div><div class="tools"><div class="chips" id="categories">${['All','Content','Growth','Productivity','Sales','Saved'].map(c=>btn('filter',c,'chip',c,`aria-pressed="${filter===c}"`)).join('')}</div><select id="sort" aria-label="Sort products">${['Top','Newest','Lowest price'].map(x=>`<option ${sort===x?'selected':''}>${x}</option>`).join('')}</select></div><div id="results">${rows()}</div></section>`;
+      <label class="search">${icon('find',18)}<input id="query" value="${esc(query)}" placeholder="Search tools or needs" maxlength="100" type="search" aria-label="Search products"></label>
+    </div><div class="tools"><div class="chips" id="categories">${['All','Content','Growth','Productivity','Sales','Saved'].map(c=>btn('filter',c,'chip',c,`aria-pressed="${filter===c}"`)).join('')}</div>
+    <div class="fitControls">
+      <select id="planFilter" aria-label="Price or billing">
+      ${[['any','Any price'],['budget','$25 or less once'],['monthly','Monthly available']].map(([value,name])=>`<option value="${value}" ${planFilter===value?'selected':''}>${name}</option>`).join('')}</select>
+      <select id="sort" aria-label="Sort products">${['Top','Newest','Lowest price'].map(x=>`<option ${sort===x?'selected':''}>${x}</option>`).join('')}</select>
+    </div></div><div id="compareTray">${compareTray()}</div>
+    <small id="resultCount" role="status">${fitCount()}</small><div id="results">${rows()}</div>
+    <dialog id="comparison" aria-labelledby="compareTitle"></dialog></section>`;
+}
+function matches(){ return BuyerFit.matches(CATALOG,{query,filter,plan:planFilter,saved:state.saved}); }
+const fitCount=()=>`${matches().length} of ${CATALOG.length} tools · USD · Sorted by ${sort==='Lowest price'?'one-time price':sort.toLowerCase()}`;
+function compareTray(){
+  return `<div class="fitProgress"><b>Compare · ${pair.length}/2</b>
+    ${pair.map(id=>btn('unpick',esc(product(id).name)+icon('x',14),'light',id,`aria-label="Remove ${esc(product(id).name)} from comparison"`)).join('')}
+    ${pair.length===2?btn('show-pair','Compare tools '+icon('right',16),'dark'):'<small>'+(pair.length?'Pick another tool, even in a different category.':'Pick two tools to see the differences.')+'</small>'}</div>`;
+}
+function showPair(){
+  const items=pair.map(product), dialog=$('comparison');
+  if(items.length!==2||items.some(p=>!p)) return;
+  const row=(name,format)=>`<dt>${name}</dt>${items.map(p=>`<dd><span class="fitReader">${esc(p.name)}: </span>${format(p)}</dd>`).join('')}`;
+  dialog.innerHTML=`<div class="fitHeader"><h2 id="compareTitle">Side by side</h2>${btn('close-pair','Close '+icon('x',15),'light','','autofocus')}</div>
+    <div class="fitNames">${items.map(p=>`<div>${badge(p,true)}<h3>${esc(p.name)}</h3></div>`).join('')}</div>
+    <dl>${row('What it does',p=>esc(p.line))}
+    ${row('One-time license · USD',p=>`<strong>${cash(p.price*100)}</strong>`)}
+    ${row('Monthly alternative',p=>p.plan?cash(p.plan.cents)+'/month':'Not offered')}
+    ${row('Requirements',p=>esc(p.needs))}
+    ${row('Optional upgrade',p=>`<b>${esc(p.upgrade)} · ${cash(E.goal.price)}</b><br>${esc(p.perks)}`)}</dl>
+    <small>Demo list prices, before discounts. Only the primary item in a checkout gets an upgrade offer.</small>
+    <div class="fitLinks">${items.map(p=>link('p/'+p.id,'View '+esc(p.name),'btn dark')).join('')}</div>`;
+  dialog.showModal();
+  dialog.scrollTop=0;
+}
+function refreshFit(){
+  $('resultCount').textContent=fitCount();
+  $('results').innerHTML=rows();
 }
 function rows(){
-  const list=CATALOG.filter(p=>(filter==='All'||p.category===filter||filter==='Saved'&&state.saved.includes(p.id)) && [p.name,p.category,p.line,p.maker,p.about].join(' ').toLowerCase().includes(query.toLowerCase().trim())).sort((a,b)=>sort==='Top'?voteCount(b)-voteCount(a):sort==='Newest'?b.fresh-a.fresh:a.price-b.price);
-  return list.map(p=>`<article class="row">
-    ${link('p/'+p.id,badge(p)+`<div class="desc"><h3>${p.name} <span class="price">$${p.price}</span></h3><p>${p.line}</p><small>${p.category} · by ${p.maker}</small></div>`,'rowLink')}
-    ${bookmark(p)}${vote(p)}</article>`).join('')||empty(filter==='Saved'&&!query?'No saved products yet':'No matches','Try a different category or search.',btn('clear','View all launches','light'));
+  const list=matches().sort((a,b)=>sort==='Top'?voteCount(b)-voteCount(a):sort==='Newest'?b.fresh-a.fresh:a.price-b.price);
+  return list.map(p=>{
+    const chosen=pair.includes(p.id);
+    const compare=pair.length===2&&!chosen?btn('show-pair','View pair','text fitPick',p.id):
+      btn('compare',chosen?icon('check',15)+' Picked':'Compare','light fitPick',p.id,`aria-label="Compare ${esc(p.name)}" aria-pressed="${chosen}"`);
+    return `<article class="row">
+    ${link('p/'+p.id,badge(p)+`<div class="desc"><h3>${p.name} <span class="price">$${p.price}</span></h3><p>${p.line}</p><small>${p.category} · by ${p.maker}${p.plan?' · or '+cash(p.plan.cents)+'/month':''}</small></div>`,'rowLink')}
+    ${compare}${bookmark(p)}${vote(p)}</article>`;
+  }).join('')||empty(filter==='Saved'&&!state.saved.length?'No saved products yet':'No matches','Try a different category, search or price. Your comparison stays put.',btn('clear','View all launches','light'));
 }
 const empty=(title,message,action)=>`<div class="box empty"><h2>${title}</h2><p>${message}</p>${action}</div>`;
 const productLine=(p,isMonthly=false)=>`<div class="line">${badge(p,true)}<div class="grow"><h3>${p.name}</h3><small>by ${p.maker}</small></div><strong>${isMonthly?cash(p.plan.cents)+'/month':'$'+p.price}</strong></div>`;
@@ -428,8 +468,26 @@ document.addEventListener('click',async e=>{
         save();render();
         document.querySelector(`[data-do="${action}"][data-value="${v}"]`)?.focus({preventScroll:true});
         return;
-      case 'filter':filter=v;render();return;
-      case 'clear':filter='All';query='';render();return;
+      case 'filter':
+        filter=v;
+        for(const chip of $('categories').children) chip.setAttribute('aria-pressed',chip===b);
+        refreshFit();return;
+      case 'clear':
+        filter='All';query='';planFilter='any';render();$('query').focus();return;
+      case 'show-pair':showPair();return;
+      case 'close-pair':$('comparison').close();return;
+      case 'unpick':
+      case 'compare':{
+        pair=BuyerFit.choose(CATALOG,pair,v);
+        $('compareTray').innerHTML=compareTray();
+        refreshFit();
+        const pick=document.querySelector('[data-do="compare"][data-value="'+v+'"]');
+        if(action==='compare'&&pick) pick.focus({preventScroll:true});
+        else $('query').focus();
+        if(pair.length===2){ $('toast').classList.remove('show');showPair(); }
+        else toast(pair.length?'One tool selected. Pick another to compare.':'Comparison cleared.');
+        return;
+      }
       case 'demo':begin('cutroom');return;
       case 'preview-viral':{
         const buyer='Preview buyer '+E.id().slice(0,6);
@@ -498,7 +556,7 @@ document.addEventListener('click',async e=>{
         if(b.dataset.confirm!=='yes'){
           b.dataset.confirm='yes';b.textContent='Confirm: erase demo orders, links, votes and drafts';return;
         }
-        state=E.fresh();filter='All';query='';via='';source='market';sort='Top';
+        state=E.fresh();pair=[];planFilter='any';filter='All';query='';via='';source='market';sort='Top';
         buyer='Alex';key=E.id();selected='cutroom';method='Stripe';pending='';monthly=false;coupon='';report='generated';
         save();render(true);toast('Demo reset');return;
       default:return;
@@ -511,11 +569,12 @@ document.addEventListener('click',async e=>{
   }catch(error){toast(error.message);}
 });
 document.addEventListener('input',e=>{
-  if(e.target.id==='query'){query=e.target.value;$('results').innerHTML=rows();}
+  if(e.target.id==='query'){query=e.target.value;refreshFit();}
 });
 document.addEventListener('change',e=>{
   const t=e.target;
-  if(t.id==='sort'){sort=t.value;$('results').innerHTML=rows();}
+  if(t.id==='sort'){sort=t.value;refreshFit();}
+  if(t.id==='planFilter'){planFilter=t.value;refreshFit();}
   if(t.id==='buyer') buyer=t.value;
   if(t.name==='provider') method=t.value;
   if(t.id==='sku'||t.id==='campaignSku'){selected=t.value;report='generated';render();}
