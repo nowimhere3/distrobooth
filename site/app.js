@@ -65,7 +65,7 @@ function renderChrome(){
     ${link('cart',icon('cart')+' Cart <b>'+state.cart.length+'</b>','cartBtn')}</div></div>`;
   $('footer').innerHTML=`<div class="wrap foot"><span>© ${esc(BRAND.name)} · ${esc(BRAND.headline)}</span><span>Demo only · Fictional listings and votes · USD · No charges</span></div>`;
   document.documentElement.style.setProperty('--accent',BRAND.accent);
-  document.title=`${({market:'Discover',partners:'Affiliates',seller:'Seller lab',orders:'Orders',cart:'Cart',checkout:'Checkout',reward:'Earn an upgrade',offer:'Optional upgrade',receipt:'Receipt'})[view]||product(current)?.name||'Preview'} · ${BRAND.name}`;
+  document.title=`${({market:'Discover',partners:'Affiliates',seller:'Seller lab',orders:'Orders',cart:'Cart',checkout:'Checkout',reward:'Earn an upgrade',offer:'Optional upgrade',handoff:'Seller preview',receipt:'Receipt'})[view]||product(current)?.name||'Preview'} · ${BRAND.name}`;
 }
 function cover(){
   return `<div class="cover" aria-hidden="true"><div class="editor"><div class="edBar"><i></i><i></i><i></i><span>Cutroom / Sunset reel</span><b>Export</b></div>
@@ -126,6 +126,9 @@ function launchTimer(id){
   return `<p class="timer" data-launch="${end}"><span></span><small>Set by the seller · ${esc(shortDate(end))} (local time)</small></p>`;
 }
 function tick(){
+  if(view==='handoff'&&$('sellerPreview')&&!E.sellerOffer(state,CATALOG,current)) {
+    $('sellerPreview').outerHTML=unavailablePreview();
+  }
   document.querySelectorAll('[data-launch]').forEach(el=>{
     const ms=Number(el.dataset.launch)-Date.now();
     const t=Math.max(0,Math.floor(ms/1000));
@@ -215,6 +218,30 @@ function cart(confirm){
   </aside></div>`;
 }
 const orderTitle=o=>`<span class="ok">${icon('check',16)} Purchase complete · Demo</span><p>${esc(o.buyer)} · Order #${o.id.slice(0,6)} · ${cash(o.payment.cents)} via ${o.payment.provider}</p>`;
+const unavailablePreview=()=>empty('Seller preview unavailable',
+  'This local link expired, was already used or does not match an eligible order. Your purchase does not depend on this page.',
+  link('orders','Find my receipt','btn light'));
+function sellerPreview(){
+  // Do not accept route-supplied pricing, SKU, buyer, provider or return paths.
+  const data=location.hash==='#/handoff/'+current&&E.sellerOffer(state,CATALOG,current);
+  if(!data) return unavailablePreview();
+  const {item:p,price,until}=data;
+  return `<section class="narrow" id="sellerPreview">
+    <div class="ok">${icon('check',16)} Original purchase complete · Demo</div>
+    <div class="box offer">
+      <div class="line">${badge(p,true)}<div><strong>${esc(p.maker)}</strong><small>Seller page preview · Same browser only</small></div></div>
+      <hr><div class="eyebrow">${esc(p.name)} · Optional add-on</div>
+      <h1>${esc(p.upgrade)}</h1><p class="lead">${esc(p.perks)}</p>
+      <div class="milestones"><b>${cash(price)} USD · One time</b>
+        <p>Want to earn a discount? Refer friends who verify their email. They don’t have to buy.</p>
+        ${btn('seller-return','See referral rewards '+icon('right'),'primary full','reward')}
+      </div>
+      ${btn('seller-return','Review add-on on '+esc(BRAND.name),'light full','offer')}
+      ${btn('seller-return','Skip and view receipt','text full','receipt')}
+      <small>These choices return you to ${esc(BRAND.name)}. Nothing is added or charged here. This preview link works once, until ${esc(shortDate(until))} (local). Orders stays available.</small>
+    </div>
+  </section>`;
+}
 function offer(o){
   const p=product(o.items[0]);
   return `<div class="narrow">${orderTitle(o)}<div class="box offer">
@@ -350,6 +377,11 @@ function seller(){
     <div class="sellerGrid">
     <section class="box"><h2>Sell anywhere</h2>
     <label class="field">Demo product<select id="sku">${CATALOG.map(x=>`<option value="${x.id}" ${x.id===selected?'selected':''}>${x.name}</option>`).join('')}</select></label>
+    <label class="field">After checkout for ${p.name}<select id="sellerPage">
+      <option value="standard">Standard upgrade</option>
+      <option value="preview" ${state.sellerPreviews[p.id]===true?'selected':''}>Seller page preview</option>
+    </select></label>
+    <p class="tiny">Try a fictional page by ${esc(p.maker)} before the optional upgrade. Applies to new orders with ${p.name} first, except reward-linked purchases. No external sites or messages.</p>
     ${linkBox(absolute('buy/'+p.id),'Direct checkout for a sales page')}
     ${link('buy/'+p.id,'Try direct checkout →','btn text')}
     ${btn('partner','Affiliate signup & JV links','light full',p.id)}
@@ -374,6 +406,7 @@ function render(top=false){
   const o=state.orders.find(x=>x.id===current);
   if(view==='market') body=market();
   if(view==='seller') body=seller();
+  if(view==='handoff') body=sellerPreview();
   if(view==='verify'){
     const entry=state.leads.find(l=>l.id===current);
     if(entry) body=verifyPage(entry);
@@ -468,7 +501,17 @@ document.addEventListener('click',async e=>{
         if(v!==key||!state.cart.length) return;
         const result=E.checkout(state,CATALOG,{key,buyer,items:state.cart,provider:method,via,source,monthly,coupon});
         key=E.id();buyer='Alex';via='';source='market';state.cart=[];monthly=false;coupon='';
-        save();go((result.source==='reward'?'receipt/':'offer/')+result.id);return;
+        save();
+        if(E.sellerOffer(state,CATALOG,result.handoff?.ref)){
+          go('handoff/'+result.handoff.ref);return;
+        }
+        go((result.source==='reward'?'receipt/':'offer/')+result.id);return;
+      }
+      case 'seller-return':{
+        if(view!=='handoff'||location.hash!=='#/handoff/'+current) return;
+        if(!E.sellerOffer(state,CATALOG,current)){render(true);return;}
+        const route=E.returnFromSeller(state,CATALOG,current,v);
+        save();go(route);return;
       }
       case 'upgrade':
         E.upgrade(state,v,method);save();go('receipt/'+v);return;
@@ -520,6 +563,10 @@ document.addEventListener('change',e=>{
   if(t.name==='provider') method=t.value;
   if(t.id==='sku'||t.id==='campaignSku'){selected=t.value;report='generated';render();}
   if(t.name==='billing'){monthly=t.value==='month';render();document.querySelector('[name=billing]:checked')?.focus();}
+  if(t.id==='sellerPage'){
+    state.sellerPreviews[selected]=t.value==='preview';
+    save();toast('Saved for new checkouts');
+  }
   if(t.id==='referralMode'){
     state.referralModes[selected]=t.value;
     E.campaignEvent(state,selected,'Referral mode updated',t.value==='hybrid'?'Hybrid demo for new links':'Verified email only for new links');

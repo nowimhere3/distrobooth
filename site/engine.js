@@ -2,7 +2,7 @@
 const Commerce = (() => {
   const id = () => Array.from(crypto.getRandomValues(new Uint8Array(8)),
     byte => byte.toString(16).padStart(2,'0')).join('');
-  const fresh = () => ({leads:[], campaignEvents:[], referralModes:{}, demoVisits:[], launches:{}, partners:[], votes:[],saved:[], orders:[], links:[], events:[], cart:[], drafts:[]});
+  const fresh = () => ({sellerPreviews:{},leads:[], campaignEvents:[], referralModes:{}, demoVisits:[], launches:{}, partners:[], votes:[],saved:[], orders:[], links:[], events:[], cart:[], drafts:[]});
   const hydrate = data => ({...fresh(), ...(data||{})});
   const methods = ['Stripe', 'PayPal'];
   const gateways = Object.fromEntries(methods.map(name => [name, {
@@ -180,10 +180,36 @@ const Commerce = (() => {
     const order={commissions,pricing,key,id:id(),buyer,items:items.slice(),payment,source:l?l.type:source,
       via:l?.code,reason:why,at:now};
     if(pricing.plan) order.subscription={product:pricing.plan,nextAt:nextMonth(now),cents:pricing.installment,renewals:[]};
+    // The first product owns the only optional upgrade. Capture creates the
+    // browser-local reference exactly once; a checkout replay returns above.
+    const first=products[0];
+    if(s.sellerPreviews[first.id]===true && first.upgrade && order.source!=='reward'){
+      order.handoff={ref:id()+id(),order:order.id,transaction:payment.transaction,
+        sku:first.id,upgrade:first.upgrade,until:now+15*60*1000,used:false};
+    }
     s.orders.unshift(order);
     note(s,'Order captured',order.id.slice(0,6)+' · '+buyer+' · '+(why||order.source));
     for(const c of commissions) note(s,'T'+c.tier+' commission simulated',c.alias+' · '+order.id.slice(0,6)+' · $'+(c.cents/100).toFixed(2));
     return order;
+  }
+  // A rehearsal, NOT authentication. Only a local opaque reference is routed.
+  function sellerOffer(s,catalog,ref,now=Date.now()){
+    if(typeof ref!=='string'||!/^[0-9a-f]{32}$/.test(ref)||!Number.isFinite(now)) return null;
+    const o=s.orders.find(x=>x.handoff?.ref===ref), h=o?.handoff;
+    if(!h||h.used!==false||o.refunded||o.upgrade||o.source==='reward'||
+       !Number.isFinite(o.at)||now<o.at||h.until!==o.at+15*60*1000||now>=h.until||
+       o.id!==h.order||o.payment?.mode!=='simulated'||!o.payment.transaction||
+       h.transaction!==o.payment.transaction||h.sku!==o.items[0]) return null;
+    const item=catalog.find(x=>x.id===h.sku);
+    if(!item?.upgrade||h.upgrade!==item.upgrade) return null;
+    return {item,price:progress(s,o).price,until:h.until};
+  }
+  function returnFromSeller(s,catalog,ref,choice,now=Date.now()){
+    if(!['offer','reward','receipt'].includes(choice)||!sellerOffer(s,catalog,ref,now))
+      throw Error('Seller preview unavailable. Check Orders for your receipt.');
+    const order=s.orders.find(x=>x.handoff?.ref===ref);
+    order.handoff.used=true;
+    return choice+'/'+order.id;
   }
   const rewardPrice=count=>count>=goal.free?0:count>=goal.half?goal.price/2:goal.price;
   function legacyCount(s,order){
@@ -231,6 +257,6 @@ const Commerce = (() => {
       }
     }
   }
-  return {id,fresh,hydrate,quote,cancel,renew,isEmailReward,mode,signup,verify,leadRows,campaignEvent,methods,aliases,enroll,rates,goal,live,link,addLink,visit,checkout,progress,upgrade,refund,note};
+  return {id,fresh,hydrate,sellerOffer,returnFromSeller,quote,cancel,renew,isEmailReward,mode,signup,verify,leadRows,campaignEvent,methods,aliases,enroll,rates,goal,live,link,addLink,visit,checkout,progress,upgrade,refund,note};
 })();
 if(typeof module!=='undefined') module.exports=Commerce;
