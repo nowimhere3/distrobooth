@@ -1,7 +1,7 @@
 // Rebrand here. Storage keys, URLs and order IDs deliberately do not use the brand.
 const BRAND = Object.freeze({
   name: 'DistroBooth',
-  headline: 'Tools for independent teams',
+  headline: 'Sell the build. Let customers spread the word.',
   accent: '#d54224',
 });
 const CATALOG = [
@@ -30,4 +30,4 @@ const CATALOG = [
     'Connect related project notes and carry key decisions into a reusable briefing for your next work session.',
     'Modern browser · Markdown files', 'Briefing pack', 'Reusable kickoff prompts and handoff templates.']
 ].map(([id,name,line,category,maker,price,votes,fresh,color,about,needs,upgrade,perks]) =>
-  Object.freeze({id,name,line,category,maker,price,votes,fresh,color,about,needs,upgrade,perks}));
+  Object.freeze({id,name,line,category,maker,price,votes,fresh,color,about,needs,upgrade,perks,...(id==='cutroom'?{plan:{cents:1500,period:'month'}}:{})}));
