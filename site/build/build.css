@@ -1,0 +1,41 @@
+.buildPath{padding-top:clamp(22px,5vw,60px)}
+.buildHero{
+ display:grid;grid-template-columns:1.05fr 1fr;gap:clamp(28px,5vw,58px);align-items:center;
+ padding:clamp(25px,5vw,57px);border:1px solid #56595f;border-radius:24px;
+ background:radial-gradient(ellipse at 100% 0%,#64656f4d,transparent 64%),
+   radial-gradient(ellipse at 12% 100%,color-mix(in srgb,var(--accent) 15%,transparent),transparent 47%),
+   linear-gradient(156deg,#2d3035 2%,#1e2023 50%,#17181a 100%);
+ box-shadow:inset 0 1px 0 #fff2,0 23px 44px #0004;
+}
+.buildHero>*{min-width:0}
+.buildLabel{gap:9px}
+.buildLabel span{
+ width:7px;height:7px;border-radius:50%;background:var(--signal);
+ box-shadow:0 0 14px color-mix(in srgb,var(--accent) 75%,white);
+}
+.buildIntro h1{font-size:clamp(36px,5.3vw,67px);letter-spacing:-.063em;line-height:1.02;margin-top:18px}
+.buildIntro p{max-width:46ch;color:#d0d2d6;font-size:clamp(15px,1.6vw,18px);margin:20px 0 24px}
+.buildIntro .buildTagline{color:var(--signal);font-weight:700;margin:16px 0 -5px}
+.buildActions{display:flex;gap:10px;flex-wrap:wrap}
+.buildActions .btn{min-height:44px}
+.buildPanel{
+ background:linear-gradient(150deg,#26282c,#1b1d20 80%);border:1px solid #62666d;
+ border-radius:16px;padding:clamp(16px,2.6vw,26px);box-shadow:inset 0 1px 0 #fff1,0 14px 26px #0003;
+}
+.buildKicker{
+ color:var(--muted);text-transform:uppercase;font:600 11px/1.5 ui-monospace,monospace;
+ letter-spacing:.12em;padding-bottom:12px;border-bottom:1px solid #464950;
+}
+.buildSteps{list-style:none;padding:0;margin:0}
+.buildSteps li{display:grid;grid-template-columns:auto minmax(0,1fr);gap:11px;padding:15px 0;border-top:1px solid #36383d}
+.buildSteps li:first-child{border-top:0}.buildSteps li:last-child{padding-bottom:0}
+.buildStepNum{
+ display:grid;place-items:center;min-width:32px;height:30px;color:var(--signal);font:600 11px/1 ui-monospace,monospace;
+ background:var(--signal-wash);border:1px solid color-mix(in srgb,var(--signal) 26%,var(--line));border-radius:6px;
+}
+.buildSteps h3{font-size:16px;letter-spacing:-.016em}
+.buildSteps p{margin:4px 0 0;font-size:13px;line-height:1.45}
+.buildNotice{border-left:2px solid var(--control);padding:5px 0 5px 13px;margin:24px 10px 0;color:var(--muted);font-size:13px}
+.buildNotice strong{color:var(--ink);margin-right:4px}
+@media(max-width:780px){.buildHero{grid-template-columns:minmax(0,1fr);gap:25px}}
+@media(max-width:400px){.buildHero{padding:20px}.buildActions .btn{width:100%}}

@@ -290,3 +290,7 @@ progress{height:13px;width:100%}
 .affiliateInvite summary:hover{color:var(--signal)}
 
 .referralOffer p{margin:4px 0 6px}
+
+/* Keep all five navigation destinations visible and tappable on narrow screens. */
+.buildNavLink{white-space:nowrap}
+@media(max-width:385px){.buildNavLink span{display:none}}

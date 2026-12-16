@@ -10,6 +10,7 @@ let monthly=false, coupon='', report='generated', demoVisitor='';
 const shortDate=t=>new Intl.DateTimeFormat(undefined,{dateStyle:'medium',timeStyle:'short'}).format(t);
 const inputDate=t=>{const d=new Date(t);return new Date(t-d.getTimezoneOffset()*60000).toISOString().slice(0,16);};
 let view='market', current='', toastTimer;
+const linkedBuild=location.protocol!=='file:' && document.currentScript?.hasAttribute('src');
 try {
   state=E.hydrate(JSON.parse(localStorage.getItem(STORE)));
   if(!Array.isArray(state.orders)) state=E.fresh();
@@ -56,11 +57,13 @@ function toast(s){
   toastTimer=setTimeout(()=>$('toast').classList.remove('show'),3000);
 }
 function renderChrome(){
+  // The offline single-file bundle cannot link to a separate hosted page.
+  const buildLink=linkedBuild?'<a href="build/" class="buildNavLink" aria-label="Build Your Software">Build<span> Your Software</span></a>':'';
   $('nav').innerHTML=`<div class="wrap bar">${logo()}
-    <nav>${link('market','Discover',view==='market'?'active':'')}
+    <nav aria-label="Primary navigation">${link('market','Discover',view==='market'?'active':'')}
       ${link('seller','Seller lab',view==='seller'?'active':'')}
       ${link('partners','Affiliates',view==='partners'?'active':'')}
-      ${link('orders','Orders',view==='orders'?'active':'')}</nav>
+      ${link('orders','Orders',view==='orders'?'active':'')}${buildLink}</nav>
     <div class="end"><span class="test">${icon('test',15)} Demo</span>
     ${link('cart',icon('cart')+' Cart <b>'+state.cart.length+'</b>','cartBtn')}</div></div>`;
   $('footer').innerHTML=`<div class="wrap foot"><span>© ${esc(BRAND.name)} · ${esc(BRAND.headline)}</span><span>Demo only · Fictional listings and votes · USD · No charges</span></div>`;
