@@ -9,6 +9,8 @@ Start here before planning a DistroBooth change. These notes summarize decisions
 
 | 2026-12-16 | [Astra’s independent review](2026-12-16-astra-review.md) | Code findings and proposed next Play |
 
+| 2026-12-16 | [Traffic-first distribution and buyer rewards](2026-12-16-traffic-first-and-buyer-rewards.md) | Founder direction and pilot proposal |
+
 ## Adding an update
 
 Use `YYYY-MM-DD-short-topic.md`. Put the newest entry in the table. Mark each point **Decision**, **Proposal**, **Open**, or **Verified**. Link the relevant branch or test, identify what was actually tested, and add acceptance criteria if the feedback is actionable. Read the latest notes and check existing feature branches before starting duplicate work.
