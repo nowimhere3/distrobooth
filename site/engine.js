@@ -231,6 +231,41 @@ const Commerce = (() => {
       }
     }
   }
-  return {id,fresh,hydrate,quote,cancel,renew,isEmailReward,mode,signup,verify,leadRows,campaignEvent,methods,aliases,enroll,rates,goal,live,link,addLink,visit,checkout,progress,upgrade,refund,note};
+  // Standalone first-license rehearsal. Never constructs an order or a gateway request.
+  // One fixed synthetic email slot at a time: empty → pending → verified (max four).
+  function firstQuote(offers,catalog,sku){
+    const item=catalog.find(p=>p.id===sku);
+    if(!item || !Number.isSafeInteger(item.price*100) || item.price<=0) throw Error('Invalid demo listing');
+    const row=offers[sku]||{enabled:false,step:0,revision:0};
+    if(!Number.isInteger(row.step)||row.step<0||row.step>8||typeof row.enabled!=='boolean'||
+      !Number.isSafeInteger(row.revision)||row.revision<0) throw Error('Invalid rehearsal');
+    const verified=Math.floor(row.step/2), pending=row.step%2===1;
+    const base=item.price*100;
+    const price=amount=>verified===4?0:verified>=2?Math.round(amount/2):amount;
+    const cents=price(base);
+    const r=row.receipt;
+    if(r&&(!Number.isSafeInteger(r.base)||r.base<=0||r.verified!==verified||r.cents!==price(r.base)))
+      throw Error('Invalid rehearsal receipt');
+    return {sku,enabled:row.enabled,verified,pending,base,cents,receipt:row.receipt,
+      stamp:[sku,base,row.revision,row.step,cents].join(':')};
+  }
+  function firstAction(offers,catalog,sku,action,stamp){
+    const q=firstQuote(offers,catalog,sku);
+    if(stamp!==q.stamp) throw Error('Offer changed. Review the current total.');
+    const row={step:0,revision:0,...offers[sku]};
+    if(action==='enable'&&!q.enabled) row.enabled=true;
+    else if(!q.enabled) throw Error('First-purchase reward is off');
+    else if(action==='disable') row.enabled=false;
+    else if(action==='restart'&&q.receipt){row.step=0;delete row.receipt;}
+    else if(q.receipt) throw Error('This rehearsal is complete');
+    else if(action==='signup'&&!q.pending&&q.verified<4) row.step++;
+    else if(action==='verify'&&q.pending) row.step++;
+    else if(action==='confirm') row.receipt={cents:q.cents,base:q.base,verified:q.verified};
+    else throw Error('Unavailable rehearsal step');
+    row.revision++;
+    offers[sku]=row;
+    return firstQuote(offers,catalog,sku);
+  }
+  return {firstQuote,firstAction,id,fresh,hydrate,quote,cancel,renew,isEmailReward,mode,signup,verify,leadRows,campaignEvent,methods,aliases,enroll,rates,goal,live,link,addLink,visit,checkout,progress,upgrade,refund,note};
 })();
 if(typeof module!=='undefined') module.exports=Commerce;

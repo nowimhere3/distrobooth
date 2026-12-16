@@ -166,6 +166,7 @@ function detail(p){
     ${leadMode?signupCard(p,l):''}
     ${btn('add',icon('cart')+(inCart?' View cart':' Add to cart'),'primary full',p.id)}
     ${btn('buy','Try checkout '+icon('right'),'light full',p.id)}
+    ${!via&&E.firstQuote(firstOffers,CATALOG,p.id).enabled?link('first/'+p.id,'Refer for a discount · Demo','btn dark full'):''}
     ${attribution(p.id)}
     <hr><small>Interested in promoting this product?</small>
     ${btn('partner',icon('link',16)+' Open affiliate program','text')}
@@ -340,6 +341,98 @@ function launchForm(){
     ${cutoff?btn('launch-clear','Remove cutoff (coupon active)','text'):''}
     </section>`;
 }
+// Separate key and state machine: no real attribution, checkout, orders or lead records.
+const firstStore='marketplace.first-reward.v1';
+let firstOffers={}, firstReview='', firstTemporary=false;
+function readFirst(){
+  if(firstTemporary) return;
+  try{
+    const book=JSON.parse(localStorage.getItem(firstStore)||'{}');
+    if(!book||typeof book!=='object'||Array.isArray(book)) throw Error();
+    for(const p of CATALOG) E.firstQuote(book,CATALOG,p.id);
+    firstOffers=book;
+  }catch{firstTemporary=true;}
+}
+readFirst();
+function firstSettings(p){
+  const q=E.firstQuote(firstOffers,CATALOG,p.id);
+  return `<section class="box firstSettings">
+    ${firstTemporary?'<p class="notice">First-purchase preview is temporary. Reset local demo to retry storage.</p>':''}
+    <div class="eyebrow">Before checkout · ${q.enabled?'On':'Off'}</div>
+    <h2>${esc(p.name)} · First-purchase reward</h2>
+    <p>Let a buyer lower the price of the product itself. Two verified email signups earn 50% off. Four earn a free license. Switch products using Campaign product above.</p>
+    <div class="line wrapline">
+      ${q.enabled?link('first/'+p.id,'Try first purchase '+icon('right',16),'btn primary'):''}
+      ${btn(q.enabled?'first-disable':'first-enable',q.enabled?'Disable reward':'Enable first-purchase reward',q.enabled?'light':'dark',q.stamp)}
+    </div>
+    <small>Rehearsal only. No effect on active carts, referral links or the Viral Upsell report.</small>
+  </section>`;
+}
+function firstPage(p){
+  const q=E.firstQuote(firstOffers,CATALOG,p.id);
+  if(!q.enabled) return empty('First-purchase reward is off','Turn it on for '+esc(p.name)+' in Seller lab.',link('seller','Open seller lab','btn light'));
+  const {verified:n,pending,base,cents,stamp,receipt}=q;
+  const reviewing=firstReview===stamp;
+  const total=receipt?receipt.cents:cents;
+  const saving=(receipt?receipt.base:base)-total;
+  const amount=total?cash(total):'Free';
+  const next=n<2?2-n:4-n;
+  return `<div class="narrow firstPage">
+    ${before('seller','Seller lab')}
+    ${firstTemporary?'<p class="notice">First-purchase preview is temporary. Keep this page open.</p>':''}
+    <div class="eyebrow">First purchase · Rehearsal</div>
+    <h1>${receipt?'Rehearsal complete':reviewing?'Review your total':'Refer for a discount'}</h1>
+    <section class="box">
+      <div class="line">${badge(p,true)}<div class="grow"><strong>${esc(p.name)}</strong><small>One-time license · USD</small></div>
+        <b>${cash(receipt?receipt.base:base)}</b></div>
+      ${receipt||reviewing?`
+        <div class="line"><span class="grow">Reward · ${receipt?receipt.verified:n} verified</span><b>${saving?'−':''}${cash(saving)}</b></div>
+        <hr><div class="line"><strong class="grow">Demo total</strong><h2>${amount}</h2></div>
+        ${receipt?`
+          <p class="notice">Confirmed in this rehearsal only. No order, payment, delivery or commission was created.</p>
+          ${btn('first-restart','Start a new rehearsal','light full',stamp)}`:`
+          <p>Confirming ends this round at the current price. Later signups won’t change it. ${total?'No money moves.':'No payment method required.'}</p>
+          ${btn('first-confirm',total?'Confirm demo · '+amount:'Confirm free demo','primary full',stamp)}
+          ${btn('first-back','Go back','light full',stamp)}`}`
+      :`
+        <div class="milestones">
+          <div class="line"><b class="grow">${n} of 4 verified</b><strong>${pending?'1 pending':''}</strong></div>
+          <progress value="${n}" max="4" aria-label="Verified email signups"></progress>
+          <div class="line"><span class="grow ${n>=2?'earned':''}">2 · Half price</span><span class="${n===4?'earned':''}">4 · Free</span></div>
+        </div>
+        <div class="line" role="status"><span class="grow">Your price now<small>You save ${cash(saving)}</small></span><h2>${amount}</h2></div>
+        ${btn('first-review',total?'Review now · '+amount:'Review free license','primary full',stamp)}
+        ${next?`<p>Or come back after ${next} more verified email signup${next===1?'':'s'} for ${n<2?'50% off':'a free license'}. No charge is pending.</p>
+          <div class="sim"><strong>Test a referral</strong>
+          <p>Only verified signups count. Visits and pending signups earn nothing. No real addresses or invitations.</p>
+          ${pending?btn('first-verify','Verify demo signup '+(n+1),'dark full',stamp):btn('first-signup','Simulate signup '+(n+1),'dark full',stamp)}</div>
+          ${firstTemporary?'':link('seller','Leave and resume in this browser','btn light full')}`:'<p>All four verified. No payment method needed.</p>'}
+      `}
+      <small>Single product only. No subscriptions, coupons, affiliates, order bumps or post-purchase rewards.</small>
+    </section></div>`;
+}
+function firstClick(action,stamp){
+  const sku=view==='seller'?selected:current;
+  readFirst();
+  const q=E.firstQuote(firstOffers,CATALOG,sku);
+  if(q.stamp!==stamp || (action==='confirm'&&firstReview!==stamp)){
+    firstReview='';render(true);toast('Offer changed. Review your total again.');return;
+  }
+  if(action==='review'||action==='back'){
+    firstReview=action==='review'?stamp:'';
+  }else{
+    E.firstAction(firstOffers,CATALOG,sku,action,stamp);
+    firstReview='';
+    if(!firstTemporary) try{localStorage.setItem(firstStore,JSON.stringify(firstOffers));}catch{firstTemporary=true;}
+  }
+  render(view==='first'&&!['signup','verify'].includes(action));
+  if(['signup','verify'].includes(action)){
+    document.querySelector('[data-do="first-verify"],[data-do="first-signup"]')?.focus();
+    if(q.verified===3&&action==='verify') document.querySelector('[data-do="first-review"]')?.focus();
+  }
+  if(view==='seller') document.querySelector('.firstSettings .btn')?.focus();
+}
+
 function seller(){
   const p=product(selected),live=state.orders.filter(o=>!o.refunded);
 
@@ -347,6 +440,7 @@ function seller(){
     <p>All sellers and buyers are simulated in this browser. No payments, emails or real submissions.</p>
     <div class="stats">${[['Orders',live.length],['Test sales',cash(state.orders.reduce((n,o)=>n+(o.refunded?0:o.payment.cents+(o.upgrade?.cents||0))+(o.subscription?.renewals||[]).reduce((m,r)=>m+r.cents,0),0))],['Partner orders',live.filter(o=>o.source==='partner').length],['Qualified referrals',CATALOG.flatMap(x=>E.leadRows(state,x.id)).filter(x=>x.status==='qualified').length]].map(([l,v])=>`<div class="box"><small>${l}</small><h2>${v}</h2></div>`).join('')}</div>
     ${campaign(p)}
+    ${firstSettings(p)}
     <div class="sellerGrid">
     <section class="box"><h2>Sell anywhere</h2>
     <label class="field">Demo product<select id="sku">${CATALOG.map(x=>`<option value="${x.id}" ${x.id===selected?'selected':''}>${x.name}</option>`).join('')}</select></label>
@@ -374,6 +468,7 @@ function render(top=false){
   const o=state.orders.find(x=>x.id===current);
   if(view==='market') body=market();
   if(view==='seller') body=seller();
+  if(view==='first'&&product(current)) body=firstPage(product(current));
   if(view==='verify'){
     const entry=state.leads.find(l=>l.id===current);
     if(entry) body=verifyPage(entry);
@@ -396,10 +491,12 @@ function begin(id,origin='market'){
   save();go('checkout');
 }
 function route(){
+  firstReview='';readFirst();
   const [path,params]=location.hash.slice(2).split('?');
   const [page,id]=path.split('/');
   view=page||'market';
   current=id||'';
+  if(view==='first'&&product(current)) selected=current;
   if(view==='buy'&&product(current)){begin(current,'direct');return;}
   const token=new URLSearchParams(params).get('via');
   if(view==='p'&&product(current)&&token){
@@ -421,6 +518,7 @@ document.addEventListener('click',async e=>{
   const {do:action,value:v}=b.dataset;
   const o=state.orders.find(x=>x.id===v);
   try{
+    if(action.startsWith('first-')){firstClick(action.slice(6),v);return;}
     switch(action){
       case 'vote':
       case 'save':
@@ -496,8 +594,10 @@ document.addEventListener('click',async e=>{
       case 'refund':E.refund(state,v);toast('Demo order reversed');break;
       case 'reset':
         if(b.dataset.confirm!=='yes'){
-          b.dataset.confirm='yes';b.textContent='Confirm: erase demo orders, links, votes and drafts';return;
+          b.dataset.confirm='yes';b.textContent='Confirm: erase demo orders, links, votes, drafts and rehearsals';return;
         }
+        firstOffers={};firstReview='';
+        try{localStorage.removeItem(firstStore);firstTemporary=false;}catch{firstTemporary=true;}
         state=E.fresh();filter='All';query='';via='';source='market';sort='Top';
         buyer='Alex';key=E.id();selected='cutroom';method='Stripe';pending='';monthly=false;coupon='';report='generated';
         save();render(true);toast('Demo reset');return;

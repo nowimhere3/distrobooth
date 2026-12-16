@@ -290,3 +290,12 @@ progress{height:13px;width:100%}
 .affiliateInvite summary:hover{color:var(--signal)}
 
 .referralOffer p{margin:4px 0 6px}
+
+/* First-purchase rehearsal stays visually distinct from the post-purchase report. */
+.firstSettings h2,.firstPage h1{margin-top:8px;text-wrap:balance}
+.firstSettings p{max-width:74ch}
+.firstPage .box{font-variant-numeric:tabular-nums}
+.firstPage .milestones progress{display:block;margin:11px 0}
+.firstPage .earned,.firstPage [role=status] small{color:var(--green);font-weight:600}
+.firstPage [role=status] h2{font-size:clamp(27px,6vw,36px)}
+.firstPage .sim .btn{margin-bottom:0}
