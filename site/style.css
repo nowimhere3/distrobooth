@@ -146,6 +146,34 @@ input[type=radio],input[type=checkbox],progress{accent-color:var(--signal)}
 .milestones b{color:var(--signal)}
 .milestones .line{margin:0}
 progress{height:13px;width:100%}
+
+/* Keep the invite alongside the reward, ahead of the test controls on phones. */
+.rewardLayout{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px 24px;align-items:start}
+.rewardIntro,.rewardActions,.shareKit{min-width:0}
+.rewardActions .sim{margin:0 0 8px;background:none;padding:0;border:0}
+section.shareKit{grid-area:1/2/3/3;margin:0;scroll-margin-top:12px;
+  background:radial-gradient(ellipse at 95% 0%,#55596155,transparent 48%),var(--metal)}
+.shareKit h2{margin-top:3px;font-size:clamp(21px,2.3vw,25px)}
+.shareStyles{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+.shareStyles button{padding:9px 3px;min-height:44px}
+.shareStyles [aria-pressed=true]{border-color:var(--signal);color:var(--signal);background:var(--signal-wash)}
+.sharePaper{margin:14px 0 6px;padding:16px;border-radius:12px;border:1px solid var(--line);background:var(--inset)}
+.shareMeta,.shareMeta span{display:flex;align-items:center;flex-wrap:wrap;gap:5px}
+.shareMeta{justify-content:space-between;font-size:12px;font-weight:600;color:var(--muted);margin-bottom:12px}
+.shareMeta span+span{color:var(--green)}
+#shareDraft{white-space:pre-wrap;user-select:text;font-size:14px;line-height:1.4}
+#shareStatus{min-height:3em}
+.shareKit .field{padding-top:13px;border-top:1px solid var(--line)}
+@media(max-width:850px){
+ .rewardLayout{grid-template-columns:minmax(0,1fr);max-width:600px;margin:auto}
+ section.shareKit{grid-area:auto}
+}
+@media(max-width:380px){
+ .sharePaper{padding:12px}
+ .shareStyles button{font-size:13px}
+ .shareMeta{font-size:11px}
+}
+
 .linkField{margin:6px 0;gap:6px}
 .linkField input{margin:0;min-width:0;height:43px}
 .linkField .btn{flex-shrink:0;white-space:nowrap}

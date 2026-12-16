@@ -233,13 +233,83 @@ function linkBox(url, label){
   return `<label class="field">${label}<span class="linkField"><input readonly value="${esc(url)}" aria-label="${label}">${btn('copy',icon('copy',17)+' Copy','dark',url)}</span></label>
     <small>Test in this browser. Nothing is sent automatically. Another device cannot verify local demo tokens.</small>`;
 }
+// Personal referral drafts are view-only: never enroll a partner or record an event on copy.
+const shareHooks = {
+  cutroom: ['Cutting clips from a long video?', 'Clip exports with captions', 'cutting short videos', 'keeps captions inside the frame when you export vertical clips'],
+  wave: ['Got a recording full of long pauses?', 'A quicker voice edit', 'cleaning up a voice track', 'lets you review long pauses before cutting them'],
+  orbit: ['Wondering which partners drove those sales?', 'Tracing partner sales', 'tracking partner sales', 'compares referral sources side by side'],
+  stack: ['Too many to-do lists?', 'One plan for the day', 'juggling a few to-do lists', 'fits tasks into your day and moves less urgent work to the next opening'],
+  pulse: ['Losing track of who needs a reply?', 'A follow-up list for sales', 'keeping up with sales conversations', 'shows who needs a reply and helps draft it without sending anything'],
+  sprout: ['Planning a referral challenge?', 'A community challenge idea', 'running a referral challenge', 'lets you check each referral before handing out rewards'],
+  scope: ['Working on a client quote?', 'From brief to itemized quote', 'putting together an estimate', 'turns a client brief into line items you can price individually'],
+  stitch: ['Ever lose a decision between projects?', 'A clearer project handoff', 'handing off a project', 'carries key decisions from the last meeting into the next project brief']
+};
+function shareDraft(p,kind,hybrid,url){
+  const [question,subject,task,benefit]=shareHooks[p.id]||['Interested in a new tool?',p.name,'looking at new tools'];
+  const intro={
+    friend:'Hey! '+question+' Thought of you when I saw this.',
+    group:'For anyone here '+task+', this demo might be useful.',
+    email:'Hi! '+question+' This demo might give you a few ideas.'
+  };
+  const disclosure='Verified email signups through my link help me earn a discount or a free '+p.upgrade.toLowerCase()+
+    ' in this demo.'+(hybrid?' Eligible demo visits can add points, but verified signups are still required.':'');
+  const message=[intro[kind],benefit?p.name+' '+benefit+'.':p.name+': '+p.line,disclosure,
+    'Try a fictional signup in this browser. No purchase needed.',url].join('\n\n');
+  return (kind==='email'?'Subject: '+subject+' · '+p.name+' demo\n\n':'')+message;
+}
+const manualTip='Manual copy only. Nothing is sent and no reward is earned by copying.';
+function shareKit(p,hybrid,url){
+  return `<section class="box shareKit" aria-labelledby="shareTitle">
+    <div class="line">${badge(p,true)}<div><div class="eyebrow">Referral kit · ${esc(p.name)}</div>
+      <h2 id="shareTitle" tabindex="-1">Share a personal invite</h2></div></div>
+    <div class="shareStyles" role="group" aria-label="Invite style">
+      ${[['friend','Friend'],['group','Group'],['email','Email']].map(([kind,label])=>
+        btn('share-style',label,'light',kind,`aria-pressed="${kind==='friend'}" aria-controls="shareDraft"`)).join('')}
+    </div>
+    <div class="sharePaper">
+      <div class="shareMeta"><span id="draftLabel">Friend · Preview</span><span>${icon('link',15)} Link included</span></div>
+      <div id="shareDraft" tabindex="0" aria-labelledby="draftLabel" role="group" aria-live="polite">${esc(shareDraft(p,'friend',hybrid,url))}</div>
+    </div>
+    ${btn('copy-invite',icon('copy',17)+' Copy invite','primary full')}
+    <small id="shareStatus" role="status">${manualTip}</small>
+    ${linkBox(url,'Your referral link')}
+    ${url.startsWith('#')?'<small>Offline: only the route after the filename is included, not your device path.</small>':''}
+  </section>`;
+}
+function changeInvite(b){
+  const order=E.live(state,current);
+  const {hybrid}=E.progress(state,order);
+  const url=b.closest('.shareKit').querySelector('.linkField input').value;
+  for(const button of document.querySelectorAll('.shareStyles button')){
+    button.setAttribute('aria-pressed',String(button===b));
+  }
+  $('draftLabel').textContent=b.textContent+' · Preview';
+  $('shareDraft').textContent=shareDraft(product(order.items[0]),b.dataset.value,hybrid,url);
+  $('shareStatus').textContent=manualTip;
+}
+async function copyInvite(){
+  const preview=$('shareDraft'),status=$('shareStatus'),text=preview.textContent;
+  try{
+    await navigator.clipboard.writeText(text);
+    if(preview.textContent===text) status.textContent='Invite copied, including your link and reward disclosure. Nothing sent.';
+  }catch{
+    if(!preview.isConnected||preview.textContent!==text) return;
+    preview.focus();
+    const selection=window.getSelection(),range=document.createRange();
+    range.selectNodeContents(preview);
+    selection.removeAllRanges();
+    selection.addRange(range);
+    status.textContent='Clipboard unavailable. Choose Copy or press Ctrl+C / ⌘C on the selected invite.';
+  }
+}
 function reward(o){
   const p=product(o.items[0]),{code,count,price,legacy,archived,hybrid,points,visitPoints}=E.progress(state,o);
   const unit=count===1?'signup':'signups';
   const url='p/'+p.id+'?via='+code;
+  const shareUrl=['http:','https:'].includes(location.protocol)?absolute(url):'#/'+url;
+  const showKit=code&&price>0;
   const threshold=count<5?5:10;
-  return `<div class="narrow">${orderTitle(o)}
-    <div class="box offer">
+  const intro=`
       <div class="eyebrow">${icon('gift',18)} Viral upsell · ${hybrid?'Hybrid demo':'Optional'}</div>
       <h1>Earn your ${p.upgrade.toLowerCase()}.</h1>
       <p>${p.perks} Your original order is complete either way. The reward is for this one-time add-on only${o.subscription?', not your subscription':''}.</p>
@@ -252,14 +322,18 @@ function reward(o){
        <p class="tiny">50 points and at least 1 verified email for half price. Free requires 10 verified emails. Anonymous views, repeats, pending signups and purchases alone earn no signup credit. Mention your reward when sharing.</p>`:
        `<p class="tiny">Only new, verified email signups for ${p.name} count. Views, clicks, pending or duplicate signups, self-referrals and purchases alone don't count. Mention your reward when sharing.</p>`}
       ${legacy?`<p class="notice">Older purchase-based link retired. ${archived} historical purchase referral${archived===1?' is':'s are'} still in the ledger, not counted as verified email signups. Already claimed upgrades stay unchanged.</p>`:''}
-      ${!code?btn('join',legacy?'Create updated email signup link':'Create my email signup link','primary full',o.id):`
-       ${linkBox(absolute(url),'Your referral link')}
+    `;
+  const controls=`${!code?btn('join',legacy?'Create updated email signup link':'Create my email signup link','primary full',o.id):`
+       ${showKit?'':
+         '<p class="ok">You’ve unlocked the free upgrade. No more invites needed.</p>'+linkBox(shareUrl,'Your referral link')}
        <div class="sim"><strong>Try the other side</strong><p class="tiny">Try the friend’s email signup and verification, or jump to the next milestone using fictional identities.</p>
          ${btn('friend','Visit as a friend '+icon('right'),'light full',o.id)}
          ${count<10?btn('milestone',`Simulate ${threshold-count} more verified signup${threshold-count===1?'':'s'} → ${threshold===5?'50% off':'free'}`,'light full',o.id):''}</div>
        ${price<E.goal.price?`${price?payment():''}${btn('upgrade',price?'Simulate $10 upgrade':'Claim free upgrade','primary full',o.id)}`:''}`}
-      ${link('receipt/'+o.id,code?'View receipt':'No thanks · View receipt','btn text full')}</div>
-    </div>`;
+      ${link('receipt/'+o.id,code?'View receipt':'No thanks · View receipt','btn text full')}`;
+  return showKit?`<div class="rewardLayout"><div class="rewardIntro">${orderTitle(o)}<div class="box offer">${intro}</div></div>
+    ${shareKit(p,hybrid,shareUrl)}<div class="box rewardActions">${controls}</div></div>`:
+    `<div class="narrow">${orderTitle(o)}<div class="box offer">${intro}${controls}</div></div>`;
 }
 function subscriptions(o){
   const sub=o.subscription;
@@ -475,6 +549,8 @@ document.addEventListener('click',async e=>{
       case 'join':
         E.addLink(state,'reward',o.items[0],v);break;
       case 'partner':go('partners');return;
+      case 'share-style':changeInvite(b);return;
+      case 'copy-invite':await copyInvite();return;
       case 'copy':
         try{await navigator.clipboard.writeText(v);toast('Link copied');}
         catch{const field=b.parentNode.querySelector('input');field.focus();field.select();toast('Select Copy to copy the link');}
@@ -505,8 +581,10 @@ document.addEventListener('click',async e=>{
     }
     save();render();
     if(['join','milestone'].includes(action)){
-      const target=document.querySelector(action==='join'?'.linkField':'.milestones');
-      target?.scrollIntoView({block:'center'});
+      if(action==='join'&&$('shareTitle')){
+        $('shareTitle').focus({preventScroll:true});
+        document.querySelector('.shareKit').scrollIntoView({block:'start'});
+      }else document.querySelector('.milestones')?.scrollIntoView({block:'center'});
     }
   }catch(error){toast(error.message);}
 });
