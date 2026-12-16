@@ -7,6 +7,8 @@ Start here before planning a DistroBooth change. These notes summarize decisions
 | 2026-12-16 | [Competitive research and positioning](2026-12-16-competitive-research.md) | Research synthesis; hypotheses to test |
 | 2026-12-16 | [Product and development handoff](2026-12-16-development-handoff.md) | Proposed next milestone; no production authorization |
 
+| 2026-12-16 | [Astra’s independent review](2026-12-16-astra-review.md) | Code findings and proposed next Play |
+
 ## Adding an update
 
 Use `YYYY-MM-DD-short-topic.md`. Put the newest entry in the table. Mark each point **Decision**, **Proposal**, **Open**, or **Verified**. Link the relevant branch or test, identify what was actually tested, and add acceptance criteria if the feedback is actionable. Read the latest notes and check existing feature branches before starting duplicate work.
