@@ -231,6 +231,54 @@ const Commerce = (() => {
       }
     }
   }
-  return {id,fresh,hydrate,quote,cancel,renew,isEmailReward,mode,signup,verify,leadRows,campaignEvent,methods,aliases,enroll,rates,goal,live,link,addLink,visit,checkout,progress,upgrade,refund,note};
+  // Only the launch rehearsal uses these phases. Nothing touches the live catalog.
+  const changeRequests=Object.freeze({
+    line:'Rewrite the benefit to name the buyer and the result they get.',
+    name:'Give this launch a distinct product name without a sales pitch.'
+  });
+  function launchChecks(input,previous){
+    const clean=v=>typeof v==='string'?v.trim().replace(/\s+/g,' '):'';
+    const name=clean(input.name),line=clean(input.line),price=String(input.price??'').trim();
+    const checks=[
+      [name.length>=2&&name.length<=42,'Name the product (2–42 characters)'],
+      [line.length>=12&&line.length<=140,'Describe a buyer benefit (12–140 characters)'],
+      [/^[1-9]\d{0,3}$/.test(price),'Set a whole-dollar price ($1–$9,999)']
+    ];
+    const value={name,line,price};
+    if(previous?.request){
+      const {field,before}=previous.request;
+      checks.push([value[field]?.toLowerCase()!==clean(before).toLowerCase(),changeRequests[field]]);
+    }
+    return {value,checks,ready:checks.every(([pass])=>pass)};
+  }
+  const launchRows=s=>s.drafts.map((row,i)=>row.phase?row:{
+    ...row,launchId:'legacy-'+(s.drafts.length-i),revision:0,phase:'pending'
+  });
+  function launchAction(s,action,launchId,revision,input={}){
+    const rows=launchRows(s);
+    const index=rows.findIndex(d=>d.launchId===launchId);
+    const old=rows[index];
+    if(!old&&(!/^[0-9a-f]{16}$/.test(launchId)||revision!==0)||old&&old.revision!==revision)
+      throw Error('This review changed. Reopen the latest version.');
+    const row={...old,launchId,revision:revision+1};
+    if(['save','submit'].includes(action)&&(!old||['draft','changes'].includes(old.phase))){
+      const {value,ready}=launchChecks(input,old);
+      if(!value.name||value.name.length>42||value.line.length>140||value.price.length>4||
+        (value.price&&!/^[1-9]\d{0,3}$/.test(value.price))) throw Error('Name the draft and use valid field lengths and price.');
+      if(action==='submit'&&!ready) throw Error('Finish the launch checklist first.');
+      Object.assign(row,value);
+      row.phase=action==='submit'?'pending':old?.request?'changes':'draft';
+      if(action==='submit') delete row.request;
+    }else if(old?.phase==='pending'&&action==='changes'&&Object.hasOwn(changeRequests,input.field)){
+      row.request={field:input.field,before:old[input.field]};
+      row.phase='changes';
+    }else if(old?.phase==='pending'&&action==='approve'&&launchChecks(old).ready){
+      row.phase='approved';
+    }else throw Error('That action is not available for this version.');
+    if(old) s.drafts[index]=row;
+    else s.drafts.unshift(row);
+    return row;
+  }
+  return {launchChecks,launchAction,launchRows,changeRequests,id,fresh,hydrate,quote,cancel,renew,isEmailReward,mode,signup,verify,leadRows,campaignEvent,methods,aliases,enroll,rates,goal,live,link,addLink,visit,checkout,progress,upgrade,refund,note};
 })();
 if(typeof module!=='undefined') module.exports=Commerce;

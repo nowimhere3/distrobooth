@@ -290,3 +290,16 @@ progress{height:13px;width:100%}
 .affiliateInvite summary:hover{color:var(--signal)}
 
 .referralOffer p{margin:4px 0 6px}
+
+.launchDesk {overflow-wrap:anywhere}
+.launchActions {display:flex;gap:10px;flex-wrap:wrap}
+.launchCard {margin-top:16px;padding:18px;background:var(--inset);border:1px solid var(--control);border-radius:12px}
+.launchCard h3 {margin:10px 0 4px}
+.launchCard p {margin:6px 0 12px}
+.launchCard select {max-width:100%}
+.launchCard:focus {outline:2px solid var(--signal);outline-offset:3px}
+#launchChecks {padding:14px;margin:16px 0;border-radius:10px;background:var(--inset);font-size:14px}
+#launchChecks ul {margin:6px 0 0;padding:0;list-style:none}
+#launchChecks li {padding:3px 0}
+#launchChecks .done,.launchDesk .launchIssue {color:var(--signal)}
+@media(max-width:560px){.launchActions .btn{width:100%;white-space:normal}.launchCard{padding:12px}}

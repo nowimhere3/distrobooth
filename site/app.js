@@ -340,6 +340,46 @@ function launchForm(){
     ${cutoff?btn('launch-clear','Remove cutoff (coupon active)','text'):''}
     </section>`;
 }
+let launchEdit='';
+function checklist(input,previous){
+  const {checks,ready}=E.launchChecks(input,previous);
+  const count=checks.filter(([ok])=>ok).length;
+  return `<b>${ready?'Ready for review':'Launch checklist'} · ${count}/${checks.length}</b>
+    <ul>${checks.map(([pass,label])=>`<li class="${pass?'done':''}"><span>${pass?'✓':'○'}</span> ${esc(label)}</li>`).join('')}</ul>`;
+}
+function launchEditor(rows){
+  const row=rows.find(d=>d.launchId===launchEdit&&['draft','changes'].includes(d.phase));
+  const data=row||{name:'',line:'',price:'29',launchId:E.id(),revision:0};
+  return `<section class="box launchDesk"><div class="eyebrow">Launch studio · rehearsal</div>
+    <h2>${row?'Edit launch':'Submit a launch'}</h2>
+    <p class="tiny">Use fictional details only. Drafts stay in this browser. No publication or real review.</p>
+    <form id="draft" data-id="${esc(data.launchId)}" data-rev="${data.revision}" autocomplete="off">
+    <label class="field">Product name<input name="name" required maxlength="42" value="${esc(data.name)}" placeholder="Sample product"></label>
+    <label class="field">Who does it help, and how?<textarea name="line" maxlength="140" placeholder="Help podcasters cut pauses from interviews.">${esc(data.line)}</textarea></label>
+    <label class="field">One-time price · USD<input name="price" type="number" min="1" max="9999" value="${esc(data.price)}"></label>
+    <div id="launchChecks" aria-live="polite">${checklist(data,row)}</div>
+    <div class="launchActions"><button class="btn dark" value="save">Save draft</button>
+    <button class="btn primary" value="submit" ${E.launchChecks(data,row).ready?'':'disabled'}>${row?.request?'Resubmit for review':'Submit for demo review'}</button>
+    ${row?'<button type="button" class="btn text" data-do="leave-launch">Cancel edit</button>':''}</div></form></section>`;
+}
+function launchQueue(rows){
+  const labels={pending:'Pending review',changes:'Changes requested',approved:'Approved · demo only',draft:'Draft'};
+  return `<section id="launchQueue" tabindex="-1" class="box launchDesk"><div class="eyebrow">Local simulation</div>
+    <h2>Launch review · ${rows.length}</h2>
+    <p class="tiny">Play both roles here. Request a revision or approve a submitted preview. Neither action publishes a product.</p>
+    ${rows.map(row=>`<article class="launchCard" tabindex="-1" id="launch-${esc(row.launchId)}">
+      <div class="eyebrow">${labels[row.phase]} · v${row.revision}</div>
+      <h3>${esc(row.name)} · ${row.price?'$'+esc(row.price):'No price yet'}</h3>
+      <p>${esc(row.line||'Buyer benefit not set.')}</p>
+      ${row.request?`<p class="launchIssue">${esc(E.changeRequests[row.request.field])}</p>`:''}
+      ${row.phase==='pending'?`<form class="reviewLaunch" data-id="${esc(row.launchId)}" data-rev="${row.revision}">
+        ${E.launchChecks(row).ready?'':'<p>Legacy entry needs a revision before approval.</p>'}
+        <label class="field">Revision to request<select name="field"><option value="line">Clarify who benefits and how</option><option value="name">Change the product name</option></select></label>
+        <div class="launchActions"><button class="btn light" value="changes">Request changes</button>
+        <button class="btn dark" value="approve" ${E.launchChecks(row).ready?'':'disabled'}>Approve demo</button></div>
+      </form>`:row.phase==='approved'?'<small>Preview approved. Not listed or scheduled.</small>':btn('edit-launch','Edit launch','light',row.launchId)}
+     </article>`).join('')||'<small>Save a draft or submit a sample to start.</small>'}</section>`;
+}
 function seller(){
   const p=product(selected),live=state.orders.filter(o=>!o.refunded);
 
@@ -354,12 +394,8 @@ function seller(){
     ${link('buy/'+p.id,'Try direct checkout →','btn text')}
     ${btn('partner','Affiliate signup & JV links','light full',p.id)}
     <p class="tiny">Partner attribution is separate from post-purchase referrals. No commission is paid.</p></section>
-    <section class="box"><h2>Submit a launch</h2><p class="tiny">Rehearse a seller submission. Drafts never leave this browser and do not enter public discovery.</p>
-    <form id="draft"><label class="field">Product name<input name="name" required maxlength="42" pattern=".*\\S.*" placeholder="Sample product"></label>
-    <label class="field">Who does it help, and how?<textarea name="line" required maxlength="140" placeholder="One short benefit"></textarea></label>
-    <label class="field">One-time price · USD<input name="price" type="number" required min="1" max="9999" value="29"></label>
-    <button class="btn light full">Submit for demo review</button></form>
-    ${state.drafts.map(d=>`<div class="notice"><b>${esc(d.name)} · $${esc(d.price)}</b><br>${esc(d.line)}<br>Pending review · local only</div>`).join('')}</section></div>
+    ${launchEditor(E.launchRows(state))}</div>
+    ${launchQueue(E.launchRows(state))}
     ${launchForm()}
     <section class="box"><h2>Order ledger</h2><small>Refunding the original buyer order deactivates its reward link. Affiliate commission reversals appear below.</small>${orders(true)}</section>
     ${commissionLog()}
@@ -446,6 +482,10 @@ document.addEventListener('click',async e=>{
       case 'deny':E.verify(state,v,action==='verify');break;
       case 'launch-quick':state.launches.cutroom=Date.now()+600000;toast('Coupon cutoff saved');break;
       case 'launch-end':state.launches.cutroom=Date.now();toast('Launch offer expired');break;
+      case 'edit-launch':
+      case 'leave-launch':
+        launchEdit=action==='edit-launch'?v:'';
+        render();$('draft').elements.namedItem('name').focus();return;
       case 'launch-clear':delete state.launches.cutroom;toast('Cutoff removed · coupon active');break;
       case 'renew':E.renew(state,v,o.subscription.nextAt);toast('Simulated a full-price monthly renewal');break;
       case 'cancel-plan':E.cancel(state,v);toast('Demo subscription canceled');break;
@@ -511,6 +551,12 @@ document.addEventListener('click',async e=>{
   }catch(error){toast(error.message);}
 });
 document.addEventListener('input',e=>{
+  if(e.target.form?.id==='draft'){
+    const form=e.target.form,row=E.launchRows(state).find(x=>x.launchId===form.dataset.id);
+    const input=Object.fromEntries(new FormData(form));
+    $('launchChecks').innerHTML=checklist(input,row);
+    form.querySelector('[value=submit]').disabled=!E.launchChecks(input,row).ready;
+  }
   if(e.target.id==='query'){query=e.target.value;$('results').innerHTML=rows();}
 });
 document.addEventListener('change',e=>{
@@ -572,11 +618,22 @@ document.addEventListener('submit',e=>{
     }catch(error){toast(error.message);}
     return;
   }
-  if(e.target.id!=='draft') return;
+  const form=e.target;
+  if(form.id!=='draft'&&!form.matches('.reviewLaunch')) return;
   e.preventDefault();
-  const row=Object.fromEntries(new FormData(e.target));
-  if(!row.name.trim()||!row.line.trim()){toast('Add a name and a benefit');return;}
-  state.drafts.unshift(row);save();render();toast('Draft saved for demo review');
+  if(!e.submitter||!form.isConnected) return;
+  try {
+    if(!temporary){
+      const latest=E.hydrate(JSON.parse(localStorage.getItem(STORE)));
+      if(JSON.stringify(latest.drafts)!==JSON.stringify(state.drafts)){
+        state=latest;render();toast('Launch changed in another tab. Review the latest version.');return;
+      }
+    }
+    const row=E.launchAction(state,e.submitter.value,form.dataset.id,Number(form.dataset.rev),Object.fromEntries(new FormData(form)));
+    launchEdit='';save();render();
+    $('launch-'+row.launchId)?.focus();
+    toast('Launch preview updated · local only');
+  }catch(error){toast(error.message);}
 });
 window.addEventListener('hashchange',route);
 window.addEventListener('storage',e=>{
