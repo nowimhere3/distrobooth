@@ -1,6 +1,6 @@
 // Rebrand here. Storage keys, URLs and order IDs deliberately do not use the brand.
 const BRAND = Object.freeze({
-  name: 'Launch Market',
+  name: 'DistroBooth',
   headline: 'Tools for independent teams',
   accent: '#d54224',
 });
