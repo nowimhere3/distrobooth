@@ -288,3 +288,5 @@ progress{height:13px;width:100%}
 .affiliateInvite{padding-top:14px;margin-top:12px;border-top:1px solid var(--line)}
 .affiliateInvite summary{color:var(--muted);cursor:pointer;font-weight:600;min-height:36px;padding:5px 0}
 .affiliateInvite summary:hover{color:var(--signal)}
+
+.referralOffer p{margin:4px 0 6px}

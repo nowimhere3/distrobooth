@@ -2,7 +2,7 @@
 const Commerce = (() => {
   const id = () => Array.from(crypto.getRandomValues(new Uint8Array(8)),
     byte => byte.toString(16).padStart(2,'0')).join('');
-  const fresh = () => ({leads:[], campaignEvents:[], campaignRules:{}, launches:{}, partners:[], votes:[],saved:[], orders:[], links:[], events:[], cart:[], drafts:[]});
+  const fresh = () => ({leads:[], campaignEvents:[], referralModes:{}, demoVisits:[], launches:{}, partners:[], votes:[],saved:[], orders:[], links:[], events:[], cart:[], drafts:[]});
   const hydrate = data => ({...fresh(), ...(data||{})});
   const methods = ['Stripe', 'PayPal'];
   const gateways = Object.fromEntries(methods.map(name => [name, {
@@ -17,6 +17,8 @@ const Commerce = (() => {
   const live = (s, orderId) => s.orders.find(o=>o.id===orderId && !o.refunded);
   const link = (s, code, product) => s.links.find(l=>l.code===code && l.product===product &&
     (!l.order || live(s,l.order)));
+  const isEmailReward=l=>l?.type==='reward' && l.qualifier==='lead';
+  const mode=(s,product)=>s.referralModes[product]==='hybrid'?'hybrid':'email';
   const aliases=['Sam','Jo','Rae','Kim','Alex'];
   const rates={direct:20,sponsor:5};
   function enroll(s,alias,invite='',consent=false){
@@ -33,37 +35,45 @@ const Commerce = (() => {
     if(type==='partner' && !s.partners.some(a=>a.alias===affiliate)) throw Error('Enroll a demo affiliate first');
     if(!['partner','reward'].includes(type)) throw Error('Invalid link type');
     if(type==='reward' && !live(s,orderId)?.items.includes(product)) throw Error('No eligible purchase');
-    const old=s.links.find(l=>l.type===type && l.product===product && l.order===orderId && l.affiliate===affiliate);
+    const old=s.links.find(l=>l.type===type && l.product===product && l.order===orderId && l.affiliate===affiliate &&
+      (type!=='reward'||isEmailReward(l)));
     if(old) return old;
     const out={type,product,affiliate,order:orderId,code:id()};
     if(type==='reward'){
-      out.qualifier=qualifier(s,product);
-      campaignEvent(s,product,'Referral link created','Campaign uses '+(out.qualifier==='lead'?'verified demo signups':'completed demo purchases'),out.code);
+      out.qualifier='lead';
+      out.mode=mode(s,product);
+      campaignEvent(s,product,'Referral link created',out.mode==='hybrid'?
+        'Hybrid demo: verified email signup points plus capped, identified visitor points':'Counts verified unique email signups only',out.code);
     }
     s.links.push(out);
     note(s, type==='reward'?'Reward link created':'Partner link created',product+' / '+out.code.slice(0,6));
     return out;
   };
-  function visit(s,code,product){
+  function visit(s,code,product,buyer=''){
     const l=link(s,code,product);
     if(!l){
       campaignEvent(s,product,'Link not accepted','Unknown, inactive or wrong product',code);
       return false;
     }
-    if(l.type==='reward') campaignEvent(s,product,'Link opened','Visit only; no lead or reward credit',code);
+    if(l.type==='reward'){
+      const reason=!isEmailReward(l)?'Retired purchase-based link; new email link required':
+        l.mode!=='hybrid'?'Visit tracked for analytics only':
+        !aliases.includes(buyer)&&!/^Friend [a-f0-9]{8}$/.test(buyer)?'Unidentified visit · analytics only':
+        buyer===live(s,l.order).buyer?'Self-visit · no points':
+        s.leads.some(x=>x.product===product&&x.buyer===buyer&&x.status==='qualified'&&link(s,x.code,product))?'Already verified · no extra visit point':
+        s.demoVisits.some(x=>x.product===product&&x.buyer===buyer&&link(s,x.code,product))?'Duplicate visitor · no extra point':'New identified demo visitor';
+      if(reason==='New identified demo visitor') s.demoVisits.push({product,code,buyer,time:Date.now()});
+      campaignEvent(s,product,'Link opened',reason,code);
+    }
     note(s, 'Link opened',product+' / '+code.slice(0,6)+' · no credit on visit');
     return true;
-  }
-  function qualifier(s,product){
-    return s.campaignRules[product] || (product==='sprout'?'lead':'sale');
   }
   const campaignEvent=(s,product,event,reason,code='')=>
     s.campaignEvents.unshift({product,event,reason,code,time:Date.now()});
   function leadReason(s,l,buyer,except){
-    if(!l || l.type!=='reward' || l.qualifier!=='lead') return 'Inactive or incorrect signup link';
+    if(!isEmailReward(l)) return l?.type==='reward'?'Retired purchase-based link; use the new email signup link':'Inactive or incorrect signup link';
     if(live(s,l.order).buyer===buyer) return 'Self-referral';
     if(s.leads.some(x=>x.id!==except && x.product===l.product && x.buyer===buyer && ['pending','qualified'].includes(x.status))) return 'Duplicate signup';
-    if(s.orders.some(o=>o.buyer===buyer && o.items.includes(l.product))) return 'Existing customer';
     return null;
   }
   function signup(s,{code,product,buyer}){
@@ -86,13 +96,14 @@ const Commerce = (() => {
   }
   function leadRows(s,product){
     const orders=s.orders.filter(o=>o.campaign?.product===product ||
-      s.links.some(l=>l.order && l.code===o.via && l.product===product && (l.qualifier||'sale')==='sale'));
+      (!o.reason?.startsWith('Retired purchase-based link') &&
+        s.links.some(l=>l.order && l.code===o.via && l.product===product && !isEmailReward(l))));
     return [
       ...s.leads.filter(x=>x.product===product).map(x=>{
         if(x.status!=='blocked'&&!link(s,x.code,product)) return {...x,status:'blocked',reason:'Earning order reversed',kind:'lead'};
         return {...x,kind:'lead'};
       }),
-      ...orders.map(o=>({id:o.id,buyer:o.buyer,kind:'sale',at:o.at,code:o.via,status:o.reason||o.refunded||!link(s,o.via,product)?'blocked':'qualified',
+      ...orders.map(o=>({id:o.id,buyer:o.buyer,kind:'legacy',at:o.at,code:o.via,status:'archived',
         reason:o.reason||(o.refunded?'Order refunded':!link(s,o.via,product)?'Earning order reversed':null)})),
     ].sort((a,b)=>b.at-a.at);
   }
@@ -134,8 +145,7 @@ const Commerce = (() => {
     note(s,'Subscription renewal simulated',orderId.slice(0,6)+' · no coupon or referral credit on renewals');
     return capture;
   }
-  // The same demo user can buy again. Only the first captured purchase per
-  // user/product is eligible. Refunds remove credit, not the audit history.
+  // Purchases may earn affiliate commission, but never Viral Upsell reward credit.
   function checkout(s, catalog, {key, buyer, items, provider, via, source='market', monthly=false, coupon='', now=Date.now()}) {
     const prior=s.orders.find(o=>o.key===key);
     if(prior) return prior;
@@ -148,14 +158,9 @@ const Commerce = (() => {
     const payment=gateways[provider].capture(pricing.total);
     const l=s.links.find(x=>x.code===via && items.includes(x.product) && link(s,via,x.product));
     let why=via&&!l?'Unrecognized or inactive link':null;
-    const saleReferral=l?.type==='reward' && (l.qualifier||'sale')==='sale';
-    if(l?.type==='reward'&&!saleReferral) why='Campaign requires a verified signup, not a purchase';
-    if(saleReferral){
-      if(live(s,l.order).buyer===buyer) why='Self-referral';
-      else if(s.orders.some(o=>o.buyer===buyer && o.items.includes(l.product))) why='Repeat customer';
-      else if(s.leads.some(x=>x.product===l.product && x.buyer===buyer && x.status==='qualified' &&
-        link(s,x.code,x.product))) why='Already credited as a signup';
-    }
+    if(l?.type==='reward') why=isEmailReward(l)?
+      'Only a verified email signup earns Viral Upsell credit; no purchase is needed':
+      'Retired purchase-based link; use the new email signup link';
     const commissions=[];
     if(l?.type==='partner'){
       const affiliate=s.partners.find(a=>a.alias===l.affiliate);
@@ -174,34 +179,35 @@ const Commerce = (() => {
     }
     const order={commissions,pricing,key,id:id(),buyer,items:items.slice(),payment,source:l?l.type:source,
       via:l?.code,reason:why,at:now};
-    if(saleReferral) order.campaign={product:l.product};
     if(pricing.plan) order.subscription={product:pricing.plan,nextAt:nextMonth(now),cents:pricing.installment,renewals:[]};
     s.orders.unshift(order);
     note(s,'Order captured',order.id.slice(0,6)+' · '+buyer+' · '+(why||order.source));
     for(const c of commissions) note(s,'T'+c.tier+' commission simulated',c.alias+' · '+order.id.slice(0,6)+' · $'+(c.cents/100).toFixed(2));
-    if(saleReferral){
-      campaignEvent(s,l.product,why?'Purchase blocked for credit':'Purchase verified',
-        buyer+' · '+(why||'Qualified unique purchase'),l.code);
-      if(!why) note(s,'Referral verified',buyer+' → '+l.order.slice(0,6));
-    }
     return order;
   }
+  const rewardPrice=count=>count>=goal.free?0:count>=goal.half?goal.price/2:goal.price;
+  function legacyCount(s,order){
+    const codes=s.links.filter(l=>l.order===order.id&&!isEmailReward(l)).map(l=>l.code);
+    return new Set(s.orders.filter(o=>codes.includes(o.via) && !o.reason && !o.refunded).map(o=>o.buyer)).size;
+  }
   function progress(s,order) {
-    const link=s.links.find(l=>l.order===order.id);
-    const code=link?.code, kind=link?(link.qualifier||'sale'):qualifier(s,order.items[0]);
-    const qualified=code&&!order.refunded?
-      kind==='lead'?s.leads.filter(x=>x.code===code && x.status==='qualified'):
-        s.orders.filter(o=>o.via===code&&!o.reason&&!o.refunded):[];
+    const active=s.links.find(l=>l.order===order.id&&isEmailReward(l)), code=active?.code;
+    const hybrid=active?active.mode==='hybrid':mode(s,order.items[0])==='hybrid';
+    const old=s.links.some(l=>l.order===order.id&&!isEmailReward(l));
+    const qualified=code&&!order.refunded?s.leads.filter(x=>x.code===code && x.status==='qualified'):[];
     const count=new Set(qualified.map(x=>x.buyer)).size;
-    const price=count>=goal.free?0:count>=goal.half?goal.price/2:goal.price;
-    return {count,price,code,kind};
+    const visitors=code&&hybrid&&!order.refunded?s.demoVisits.filter(x=>x.code===code&&
+      !s.leads.some(y=>y.product===x.product&&y.buyer===x.buyer&&y.status==='qualified'&&link(s,y.code,y.product))):[];
+    const visitPoints=Math.min(10,new Set(visitors.map(x=>x.buyer)).size),points=10*count+visitPoints;
+    const price=hybrid?(count>=goal.free?0:count>0&&points>=50?goal.price/2:goal.price):rewardPrice(count);
+    return {count,price,code,hybrid,points,visitPoints,legacy:old,archived:old?legacyCount(s,order):0};
   }
   function upgrade(s,orderId,provider) {
     const o=live(s,orderId);
     if(!o||!methods.includes(provider)) throw Error('No eligible order');
     if(o.upgrade) return o.upgrade;
     const {price}=progress(s,o);
-    o.upgrade=gateways[provider].capture(price);
+    o.upgrade={...gateways[provider].capture(price),rewardBasis:'verified_email'};
     note(s,price?'Upgrade purchased':'Upgrade unlocked',o.id.slice(0,6)+' · '+(price/100).toFixed(2));
     return o.upgrade;
   }
@@ -210,22 +216,21 @@ const Commerce = (() => {
     if(!o) return;
     if(o.subscription) cancel(s,orderId);
     o.refunded=true;
-    const ownerLink=s.links.find(l=>l.order===orderId);
-    if(ownerLink) campaignEvent(s,ownerLink.product,'Link revoked','Earning order refunded',ownerLink.code);
+    for(const l of s.links.filter(l=>l.order===orderId)) campaignEvent(s,l.product,'Link revoked','Earning order refunded',l.code);
     for(const c of o.commissions) note(s,'T'+c.tier+' commission reversed',c.alias+' · '+orderId.slice(0,6));
     note(s,'Order reversed',orderId.slice(0,6)+' · includes any upgrade');
     if(o.via && !o.reason) {
       const ref=s.links.find(l=>l.code===o.via);
       if(ref?.type==='reward'){
-        campaignEvent(s,ref.product,'Purchase reversed','Refund withdrew reward credit',ref.code);
+        campaignEvent(s,ref.product,'Archived purchase reversed','Historical record only; no email signup credit',ref.code);
         const parent=live(s,ref.order);
-        if(parent?.upgrade && progress(s,parent).price>parent.upgrade.cents){
+        if(parent?.upgrade && !parent.upgrade.rewardBasis && rewardPrice(legacyCount(s,parent))>parent.upgrade.cents){
           parent.review=true;
           note(s,'Reward needs review',parent.id.slice(0,6)+' · no automatic rebill');
         }
       }
     }
   }
-  return {id,fresh,hydrate,quote,cancel,renew,qualifier,signup,verify,leadRows,campaignEvent,methods,aliases,enroll,rates,goal,live,link,addLink,visit,checkout,progress,upgrade,refund,note};
+  return {id,fresh,hydrate,quote,cancel,renew,isEmailReward,mode,signup,verify,leadRows,campaignEvent,methods,aliases,enroll,rates,goal,live,link,addLink,visit,checkout,progress,upgrade,refund,note};
 })();
 if(typeof module!=='undefined') module.exports=Commerce;

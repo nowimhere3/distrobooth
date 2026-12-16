@@ -28,11 +28,17 @@ test('customer links opt in, do not credit visits, mismatched products, self or 
   assert.throws(()=>E.addLink(s,'reward','two',o.id));
   E.visit(s,code,'one');
   assert.equal(E.progress(s,o).count,0);
-  assert.equal(pay('Alex',code).reason,'Self-referral');
-  assert.ok(pay('Jo',code,{items:['two']}).reason);
+  const sign=(buyer,product='one')=>E.signup(s,{buyer,product,code});
+  assert.match(pay('Jo',code).reason,/verified email signup/);
+  assert.equal(E.progress(s,o).count,0);
+  assert.equal(sign('Alex').reason,'Self-referral');
+  assert.match(sign('Jo','two').reason,/incorrect/);
   assert.ok(pay('Sam','unknown').reason);
-  assert.equal(pay('Jo',code).reason,null);
-  assert.equal(pay('Jo',code).reason,'Repeat customer');
+  const pending=sign('Jo');
+  assert.equal(pending.status,'pending');
+  assert.equal(E.progress(s,o).count,0);
+  assert.equal(E.verify(s,pending.id).status,'qualified');
+  assert.equal(sign('Jo').reason,'Duplicate signup');
   assert.equal(E.progress(s,o).count,1);
   E.refund(s,o.id);
   assert.equal(E.progress(s,o).count,0);
@@ -40,19 +46,15 @@ test('customer links opt in, do not credit visits, mismatched products, self or 
   assert.throws(()=>E.upgrade(s,o.id,'Stripe'));
 });
 for(const [count,price] of [[0,2000],[4,2000],[5,1000],[9,1000],[10,0]]){
-  test('upgrade after '+count+' qualifying purchases costs '+price+' cents',()=>{
+  test('upgrade after '+count+' verified email signups costs '+price+' cents',()=>{
     const {s,pay}=setup(),o=pay('Alex');
     const {code}=E.addLink(s,'reward','one',o.id);
-    for(let i=0;i<count;i++) pay('Friend '+i,code);
+    for(let i=0;i<count;i++) E.verify(s,E.signup(s,{buyer:'Friend '+i,product:'one',code}).id);
+    assert.equal(s.orders.length,1);
     const up=E.upgrade(s,o.id,'Stripe');
     assert.equal(up.cents,price);
     assert.equal(E.upgrade(s,o.id,'PayPal'),up);
     assert.equal(o.payment.cents,3900);
-    if(count===5||count===10){
-      E.refund(s,s.orders[0].id);
-      assert.ok(o.review);
-      assert.equal(o.upgrade.cents,price);
-    }
   });
 }
 test('sponsor requires consent; immutable enrollment prevents circular sponsorship',()=>{
