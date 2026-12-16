@@ -16,11 +16,16 @@ class Quiet(SimpleHTTPRequestHandler):
         pass
 
 
+def sitemap_locations():
+    tree = ElementTree.parse(root / 'site/sitemap.xml')
+    return [e.text for e in tree.findall('.//{*}loc')]
+
+
 def crawl(browser, start):
     """Compare the sitemap with the actual HTML links; JavaScript deliberately off."""
     page = browser.new_page(java_script_enabled=False, viewport={'width': 320, 'height': 900})
-    locations = [e.text for e in ElementTree.parse(root / 'site/sitemap.xml').findall('.//{*}loc')]
-    assert len(set(locations)) == len(locations) >= 4
+    locations = sitemap_locations()
+    assert len(set(locations)) == len(locations) >= 5
     base = locations[0]
     assert base.startswith('https://') and '#' not in base and '?' not in base
     seen, titles, snippets = set(), set(), set()
@@ -65,7 +70,7 @@ def navigate(browser, start, width):
     page.set_default_timeout(3000)
     page.goto(start)
     page.get_by_role('link', name='Blog', exact=True).first.click()
-    expect(page.locator('.guideCard')).to_have_count(2)
+    expect(page.locator('.guideCard')).to_have_count(len(sitemap_locations()) - 2)
     page.locator('.guideCard').first.click()
     expect(page.locator('article h1')).to_contain_text('email referrals')
     assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
@@ -74,8 +79,20 @@ def navigate(browser, start, width):
     assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
     page.locator('article aside a').click()
     expect(page.locator('#enroll')).to_be_visible()
+    page.get_by_role('link', name='Blog', exact=True).first.click()
+    page.locator('.guideCard').filter(has_text='How many verified referrals').click()
+    expect(page.locator('article .answer')).to_contain_text('a $10 discount takes five signups')
+    assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
+    page.locator('article aside a').click()
+    page.locator('[data-do="preview-viral"]').first.click()
+    page.locator('[data-do="join"]').click()
+    for count, price in [(0, '$20'), (5, '$10'), (10, 'Free')]:
+        expect(page.locator('.milestones strong')).to_have_text(f'{count} verified email signups')
+        expect(page.locator('.milestones b')).to_have_text(f'{price} now')
+        if count < 10:
+            page.locator('[data-do="milestone"]').click()
     assert not errors, errors
-    print('PASS: Blog → referrals → affiliate guide → simulator', width, start)
+    print('PASS: Blog → referrals → affiliate demo; pricing guide → $20 → $10 → Free', width, start)
     page.close()
 
 

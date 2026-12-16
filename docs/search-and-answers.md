@@ -10,8 +10,9 @@ The public URL list is deliberately short. The demo is an explanation of how a c
 | `blog/` | Choose a checkout question | Blog |
 | `blog/verified-referral-rewards/` | Reward confirmed email referrals without paying for clicks | BlogPosting |
 | `blog/affiliate-commission-holds/` | Schedule commissions around refunds | BlogPosting |
+| `blog/viral-upsell-economics/` | Set a signup target for a discount or a free upgrade | BlogPosting |
 
-Each URL serves HTML with a distinct title, description, canonical, Open Graph fields and a matching JSON-LD object. Guides have one main question, a direct answer, a worked example, links to evidence, publication date, organizational byline, a related article and a demo path. No JavaScript, cookies or sign-in required to read. Use the public directory URLs, not the offline download, in campaigns. The download includes local copies of both guides and needs JS.
+Each URL serves HTML with a distinct title, description, canonical, Open Graph fields and a matching JSON-LD object. Guides have one main question, a direct answer, a worked example, links to evidence, publication date, organizational byline, a related article and a demo path. No JavaScript, cookies or sign-in required to read. Use the public directory URLs, not the offline download, in campaigns. The download includes local copies of all guides and needs JS.
 
 A fragment such as `#/orders` is a **view inside the same document**. No unique page or indexing guarantee exists for these states. The sitemap never enumerates simulator states, fictional listings, links containing tokens, test receipts, votes or filters. The live DOM labels fictional and transactional sections with `data-nosnippet` as a snippet control, not access control. No Product, Review, AggregateRating, FAQ or merchant markup. No live seller records belong in static HTML, metadata, URLs or public assets. Future private pages must require server authorization; for separately served non-public documents use appropriate indexing controls as well. Never use robots rules as privacy protection.
 

@@ -51,4 +51,28 @@ module.exports = [
     demo:'Join as an affiliate, invite a second affiliate and make a sample one-time sale through the second partner’s link. Refund it in Seller lab. Look for both reversals. The demo models the ledger, not a payout schedule or the recovery of real money.',
     cta:'Open the affiliate demo', route:'partners',
   }
+,  {
+    slug:'viral-upsell-economics',
+    topic:'Reward pricing',
+    date:'2026-12-16',
+    question:'How many verified referrals should unlock a discount?',
+    description:'Price a referral reward on a $20 upgrade. Compare half price with free, then test whether the extra sales cover what you gave up.',
+    answer:'Divide the cost of one reward by what you can afford to spend per verified signup. Round up. If your budget is $2 per signup, a $10 discount takes five signups. Giving away a $20 upgrade takes ten. Change the budget and the targets change too.',
+    steps:[['$10','discount'],['$2','budget per signup'],['5','verified signups']],
+    caption:'Illustrative USD amounts for one buyer. Five friends each confirm their own email. The buyer can pay $10 now or keep going for free at ten. They get one upgrade, not both rewards.',
+    copy:`
+<h2>Where does the $2 come from?</h2>
+<p>Start with what the new business leaves you, not the price of an email address. Imagine a test brings in $240 more from referred customers than you would have earned without the offer, across 100 new verified signups. That’s after refunds, fees, affiliate commissions, delivery and support, but before the buyer’s reward.</p>
+<p>That leaves $2.40 per signup, including the people who never bought. Set aside 40¢ for uncertainty and you have $2 to spend per signup. These numbers are examples, not a benchmark. If you have no evidence yet, cap the total cost of a small pilot at an amount you can afford to lose. If the measured value is zero or negative, pause the offer.</p>
+<h2>When is free too expensive?</h2>
+<p>Suppose the buyer would have paid $20. Half price gives up $10. Free gives up $20. If the buyer would have skipped the upgrade, free costs you the extra work of serving them instead. A software seat with ongoing usage costs can be expensive even if the download costs almost nothing.</p>
+<p>For a first test, budget the full markdown on a one-time upgrade and add any extra cost of fulfilling the reward. Don’t count costs you already included. Check your actual fee terms: for example, <a href="https://stripe.com/pricing">Stripe’s pricing FAQ</a> says a refund doesn’t return the original processing costs.</p>
+<p><strong>Try a tighter budget.</strong> At $1.50 per signup, $10 ÷ $1.50 rounds up to seven signups. Free needs fourteen. If asking seven friends feels like too much, offer $6 off for four instead. Keep a normal purchase option.</p>
+<h2>Test the free tier separately</h2>
+<p>First, randomly offer eligible buyers either the normal paid upgrade or the same upgrade with the five-signup option. Then test whether adding the free tier beats half price alone. The last five signups have to justify the extra $10 you give up if a buyer would have taken half price.</p>
+<p>Compare what’s left per eligible buyer in each group, including buyers who never shared. Count paid upgrades and referred sales once, subtract actual costs, and wait through the same refund window. If you used the discounted amount collected, don’t subtract the discount again.</p>
+<p>A tagged sale might have happened anyway. <a href="https://support.google.com/google-ads/answer/14102450?hl=en">Google’s guide to measuring lift</a> explains this distinction for ads. Use the same principle here: expand only if the added sales reliably cover lost upgrade income and extra costs. If the difference is too uncertain, keep the cheaper offer.</p>`,
+    demo:'Choose “Try the Viral Upsell” and “Create my email signup link.” Simulate five verified signups. Notice the $10 price. Without claiming the upgrade, simulate five more to see Free. This tests the reward rules, not real demand.',
+    cta:'Try the two price points', route:'market',
+  }
 ];
