@@ -167,7 +167,7 @@ function detail(p){
     ${btn('buy','Try checkout '+icon('right'),'light full',p.id)}
     ${attribution(p.id)}
     <hr><small>Interested in promoting this product?</small>
-    ${btn('partner',icon('link',16)+' Get a partner link','text',p.id)}<div id="generated"></div>
+    ${btn('partner',icon('link',16)+' Open affiliate program','text')}
   </aside></div>`;
 }
 
@@ -460,8 +460,7 @@ document.addEventListener('click',async e=>{
         E.upgrade(state,v,method);save();go('receipt/'+v);return;
       case 'join':
         E.addLink(state,'reward',o.items[0],v);break;
-      case 'partner':go('partners/'+v);return;
-      case 'sales':E.addLink(state,'partner',(product(current)||product(selected)).id,undefined,v);break;
+      case 'partner':go('partners');return;
       case 'copy':
         try{await navigator.clipboard.writeText(v);toast('Link copied');}
         catch{const field=b.parentNode.querySelector('input');field.focus();field.select();toast('Select Copy to copy the link');}
@@ -503,7 +502,6 @@ document.addEventListener('input',e=>{
 });
 document.addEventListener('change',e=>{
   const t=e.target;
-  if(t.id==='promote') go('partners/'+t.value);
   if(t.id==='sort'){sort=t.value;$('results').innerHTML=rows();}
   if(t.id==='buyer') buyer=t.value;
   if(t.name==='provider') method=t.value;
@@ -541,12 +539,22 @@ document.addEventListener('submit',e=>{
     e.preventDefault();
     const form=new FormData(e.target);
     const invite=new URLSearchParams(location.hash.split('?')[1]).get('invite')||'';
-    const p=product(current)||product(selected);
     try{
       const a=E.enroll(state,form.get('alias'),invite,form.has('agree'));
-      E.addLink(state,'partner',p.id,undefined,a.alias);
-      save();go('partners/'+p.id);
-      toast(a.alias+' enrolled · sales link created');
+      save();go('partners');
+      toast(a.alias+' joined the '+BRAND.name+' affiliate program');
+    }catch(error){toast(error.message);}
+    return;
+  }
+  if(e.target.id==='offerLink'){
+    e.preventDefault();
+    const params=new URLSearchParams(location.hash.split('?')[1]);
+    const sku=product(new FormData(e.target).get('listing'));
+    if(!sku) return;
+    try{
+      E.addLink(state,'partner',sku.id,undefined,params.get('affiliate'));
+      save();go('partners');
+      toast('Sales link ready for '+sku.name);
     }catch(error){toast(error.message);}
     return;
   }
@@ -574,34 +582,71 @@ function commissionLog(){
    ${rows.map(({o,c})=>`<div class="orderLine"><div class="grow"><b>${esc(c.alias)} · Tier ${c.tier}</b><small>Order #${o.id.slice(0,6)} · ${c.rate}% · ${o.refunded?'Reversed':'Simulated'}</small></div><b>${o.refunded?'<s>'+cash(c.cents)+'</s>':cash(c.cents)}</b></div>`).join('')||'<small>No commissions yet.</small>'}
   </section>`;
 }
-function partners(){
-  const p=product(current)||product(selected);
-  const invite=new URLSearchParams(location.hash.split('?')[1]).get('invite')||'';
+function joinAffiliate(invite=''){
   const sponsor=state.partners.find(a=>a.invite===invite);
   const available=E.aliases.filter(alias=>!state.partners.some(a=>a.alias===alias));
+  return `<div class="narrow affiliateJoin">
+    ${state.partners.length?before('partners','Affiliate dashboard'):''}
+    <div class="eyebrow">Marketplace affiliate program · Demo</div><h1>Join once. Promote any eligible listing.</h1>
+    <p>Sign up for ${esc(BRAND.name)}, not for an individual product. After enrollment, open your affiliate dashboard to choose what to promote.</p>
+    ${invite&&!sponsor?empty('Invite unavailable','This affiliate invite only works in the browser that made it.',link('partners/join','Join without a sponsor','btn light')):
+      available.length?`<section class="box">
+      <h2>${sponsor?'Invitation from '+esc(sponsor.alias):'Join the demo'}</h2>
+      <p class="tiny">Earn a simulated ${E.rates.direct}% on qualifying first sales. An optional sponsor may earn ${E.rates.sponsor}%. No fees, real payouts or rewards for enrolling anyone.</p>
+      <form id="enroll"><label class="field">Fictional affiliate<select name="alias">${available.map(a=>'<option>'+esc(a)+'</option>').join('')}</select></label>
+      ${sponsor?`<label class="agree"><input type="checkbox" name="agree" required> I accept ${esc(sponsor.alias)} as my sponsor for this affiliate account. They may receive ${E.rates.sponsor}% on my qualifying sales.</label>`:''}
+      <button class="btn primary full">Sign up as an affiliate</button>
+      ${sponsor?link('partners/join','Join independently instead','btn text'):''}</form></section>`:
+      '<p class="notice">All fictional affiliates are enrolled. Reset the demo in Seller lab to start over.</p>'}
+  </div>`;
+}
+function affiliateOffers(alias){
+  const a=state.partners.find(x=>x.alias===alias);
+  if(!a) return empty('Affiliate not available','Enroll in the demo first.',link('partners','Open affiliates','btn light'));
+  const linked=new Set(state.links.filter(l=>l.type==='partner'&&l.affiliate===a.alias).map(l=>l.product));
+  const open=CATALOG.filter(p=>!linked.has(p.id));
+  return `<div class="narrow">
+    ${before('partners','Affiliate dashboard')}
+    <div class="eyebrow">Affiliate offers · ${esc(a.alias)}</div><h1>Create a product link</h1>
+    <p>Choose one eligible listing for this share link. It stays under your existing affiliate account. You're not signing up again.</p>
+    ${open.length?`<section class="box">
+    <form id="offerLink">
+    <label class="field">Choose a listing<select name="listing">${open.map(p=>`<option value="${p.id}">${esc(p.name)} · ${esc(p.category)}</option>`).join('')}</select></label>
+    <button class="btn primary full">Generate sales link</button></form>
+    </section>`:empty('All listings linked','Every demo listing is already available to share from your dashboard.',link('partners','Return to dashboard','btn light'))}
+  </div>`;
+}
+function partners(){
+  const params=new URLSearchParams(location.hash.split('?')[1]);
+  const invite=params.get('invite')||'';
+  // Legacy per-product invite URLs still enroll globally; product is intentionally ignored.
+  if(invite||current==='join'||!state.partners.length) return joinAffiliate(invite);
+  if(current==='offers') return affiliateOffers(params.get('affiliate'));
   const sales=state.orders.filter(o=>!o.refunded).flatMap(o=>o.commissions);
-  return `<div class="narrow"><h1>Affiliates</h1>
-    <p>Try promoting ${p.name}. A first-time sale through your link earns a simulated ${E.rates.direct}%. Your optional sponsor gets ${E.rates.sponsor}% on that item. No fees, real payouts or earnings for signing anyone up.</p>
-    ${invite&&!sponsor?empty('Invite unavailable','Use a link from this browser.',link('partners/'+p.id,'Join without a sponsor','btn light')):
-       available.length?`<section class="box"><h2>${sponsor?'Invitation from '+esc(sponsor.alias):'Join the demo'}</h2>
-       <form id="enroll"><label class="field">Fictional affiliate<select name="alias">${available.map(a=>'<option>'+a+'</option>').join('')}</select></label>
-       ${sponsor?`<label class="agree"><input type="checkbox" name="agree" required> I accept ${esc(sponsor.alias)} as my sponsor. They may receive 5% of my qualifying sales.</label>`:''}
-       <button class="btn primary full">Sign up as an affiliate</button>
-       ${sponsor?link('partners/'+p.id,'Join independently instead','btn text'):''}</form></section>`:
-       '<p class="notice">All sample affiliates are enrolled. Reset the demo in Seller lab to start over.</p>'}
-    <label class="field">Promoted product<select id="promote">${CATALOG.map(x=>`<option value="${x.id}" ${p===x?'selected':''}>${x.name}</option>`).join('')}</select></label>
+  return `<div class="narrow">
+    <div class="eyebrow">Marketplace affiliate program · Demo</div><h1>Affiliate dashboard</h1>
+    <p>Join once. Promote any eligible listing. Your sales links and optional sponsor all belong to the same marketplace affiliate account.</p>
+    ${link('partners/join','Join as another demo affiliate','btn light')}
     ${[...state.partners].reverse().map(a=>{
-      const l=state.links.find(x=>x.affiliate===a.alias&&x.product===p.id);
-      const salesPath=l?'p/'+p.id+'?via='+l.code:'';
-      const invitePath='partners/'+p.id+'?invite='+a.invite;
+      const links=state.links.filter(l=>l.type==='partner'&&l.affiliate===a.alias && product(l.product));
+      const invitePath='partners/join?invite='+a.invite;
       const revenue=t=>cash(sales.filter(c=>c.alias===a.alias&&c.tier===t).reduce((sum,c)=>sum+c.cents,0));
-      return `<section class="box">
+      return `<section class="box" aria-label="${esc(a.alias)} affiliate account">
        <div class="line"><h2 class="grow">${esc(a.alias)}</h2><small>${a.sponsor?'Sponsor: '+esc(a.sponsor):'Independent'}</small></div>
        <p class="notice">All demo products · Direct ${revenue(1)} · Tier 2 ${revenue(2)}</p>
-       ${l?linkBox(absolute(salesPath),p.name+' · Sales link')+link(salesPath,'Test buyer checkout →','btn light full'):btn('sales','Generate sales link for '+p.name,'dark full',a.alias)}
-       <hr>${linkBox(absolute(invitePath),'Optional tier 2 · Affiliate invite')}
-       ${link(invitePath,'Test invite as a new affiliate →','btn text')}
-       <small>Disclose any referral incentive before sharing.</small>
+       <h3 class="affiliateLinksTitle">Product links · ${links.length}</h3>
+       ${links.length?links.map(l=>{
+         const path='p/'+l.product+'?via='+l.code;
+         return `<div class="affiliateOffer">${linkBox(absolute(path),product(l.product).name+' · Sales link')}
+           ${link(path,'Test buyer checkout →','btn text')}</div>`;
+       }).join(''):'<p class="tiny">No product link yet. Choose what to promote whenever you’re ready.</p>'}
+       ${link('partners/offers?affiliate='+encodeURIComponent(a.alias),'Create a product link '+icon('right',17),'btn dark full')}
+       <details class="affiliateInvite"><summary>Invite an affiliate · Optional tier 2</summary>
+         <p class="tiny">This invitation is for the marketplace program, independent of product links. Only an eligible first sale can earn a commission.</p>
+         ${linkBox(absolute(invitePath),'Global affiliate invite')}
+         ${link(invitePath,'Test invite as a new affiliate →','btn text')}
+         <small>Disclose any referral incentive before sharing.</small>
+       </details>
       </section>`;
     }).join('')}
     ${commissionLog()}</div>`;

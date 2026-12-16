@@ -80,14 +80,39 @@ def run(browser, url, width):
         act('reset')
         text('No orders yet')
         click('Affiliates')
+        text('Join once. Promote any eligible listing.')
+        assert find('#enroll select').count()==1
+        assert find('#enroll select').first.get_attribute('name')=='alias'
+        assert find('[name=listing],#promote').count()==0
         click('Sign up as an affiliate')
-        text('Sam')
+        text('Affiliate dashboard')
+        text('Product links · 0')
+        assert find('input[aria-label$="Sales link"]').count()==0
+        click('Invite an affiliate · Optional tier 2')
+        assert '#/partners/join?invite=' in find('[aria-label="Global affiliate invite"]').input_value()
         click('Test invite as a new affiliate →')
         text('Invitation from Sam')
+        assert find('#enroll select').count()==1
+        assert find('[name=listing],#promote').count()==0
         find('[name=agree]').check()
         click('Sign up as an affiliate')
         text('Sponsor: Sam')
-        click('Test buyer checkout →')
+        assert find('input[aria-label$="Sales link"]').count()==0
+        # Generate links to two different listings using Jo's single affiliation.
+        jo=page.get_by_role('region',name='Jo affiliate account')
+        jo.get_by_role('link',name='Create a product link').click()
+        text('Affiliate offers · Jo')
+        find('[name=listing]').select_option('wave')
+        click('Generate sales link')
+        expect(jo.get_by_label('Waveform · Sales link')).to_be_visible()
+        jo.get_by_role('link',name='Create a product link').click()
+        assert find('option[value=wave]').count()==0
+        find('[name=listing]').select_option('cutroom')
+        click('Generate sales link')
+        text('Product links · 2')
+        expect(jo.get_by_label('Cutroom · Sales link')).to_be_visible()
+        assert page.evaluate('JSON.parse(localStorage.getItem("marketplace.lab.v2")).partners.length')==2
+        jo.get_by_role('link',name='Test buyer checkout →').last.click()
         text('Referred by Jo')
         act('buy')
         text('Test checkout')

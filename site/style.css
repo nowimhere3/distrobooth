@@ -281,3 +281,10 @@ progress{height:13px;width:100%}
  .campaignBoard .line.wrapline{display:grid;grid-template-columns:1fr;gap:6px}
  .campaignBoard .line.wrapline>.btn{justify-self:start}
 }
+
+.affiliateJoin h1{margin-top:8px;max-width:22ch;text-wrap:balance}
+.affiliateLinksTitle{margin-top:20px;font-size:16px}
+.affiliateOffer{border-bottom:1px solid var(--line);padding-bottom:3px;margin-bottom:10px}
+.affiliateInvite{padding-top:14px;margin-top:12px;border-top:1px solid var(--line)}
+.affiliateInvite summary{color:var(--muted);cursor:pointer;font-weight:600;min-height:36px;padding:5px 0}
+.affiliateInvite summary:hover{color:var(--signal)}
