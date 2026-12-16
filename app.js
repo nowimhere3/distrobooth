@@ -6,7 +6,7 @@ const cash=c=>'$'+(c/100).toFixed(2).replace('.00','');
 const STORE='marketplace.lab.v2';
 let state=E.fresh(), temporary=false, filter='All', query='', sort='Top', selected='cutroom';
 let buyer='Alex', via='', method='Stripe', source='market', key=E.id(), pending='';
-let monthly=false, coupon='', report='generated';
+let monthly=false, coupon='', report='generated', demoVisitor='';
 const shortDate=t=>new Intl.DateTimeFormat(undefined,{dateStyle:'medium',timeStyle:'short'}).format(t);
 const inputDate=t=>{const d=new Date(t);return new Date(t-d.getTimezoneOffset()*60000).toISOString().slice(0,16);};
 let view='market', current='', toastTimer;
@@ -93,16 +93,16 @@ function market(){
   return `<section class="viralHero">
     <div class="viralIntro"><div class="eyebrow">${icon('gift',18)} The Viral Upsell</div>
     <h1>Give customers a reason to share.</h1>
-    <p>After checkout, give customers a reason to tell people they know. Verified referrals unlock a discount or make their upgrade free.</p>
+    <p>After checkout, customers can refer people they know. Their friends sign up and verify their email, with no purchase required. Five verified signups unlock 50% off the upgrade. Ten make it free.</p>
     <div class="actions">${btn('preview-viral','Try the Viral Upsell '+icon('right'),'primary','sprout')}
     ${btn('report-for','See seller tracking','light','sprout')}</div>
     <small>Sandbox preview · Starts from a sample completed order.</small></div>
     <div class="viralDiagram" aria-label="Purchase, share, verify and unlock">
       <div class="diagramLabel"><span></span> REWARD CAMPAIGN · DEMO</div>
       <div><i>01</i><span><b>Purchase complete</b><small>No change to the original sale</small></span>${icon('check',17)}</div>
-      <div><i>02</i><span><b>Buyer opts in and shares</b><small>One referral link, shared personally</small></span>${icon('link',16)}</div>
-      <div><i>03</i><span><b>Seller sees verified referrals</b><small>Duplicates and self-referrals blocked</small></span>${icon('shop',17)}</div>
-      <div class="unlock"><i>04</i><span><b>5 referrals: 50% off. 10: free.</b><small>A one-time upgrade, not a subscription discount</small></span>${icon('gift',17)}</div>
+      <div><i>02</i><span><b>Refer for a discount</b><small>One referral link, shared personally</small></span>${icon('link',16)}</div>
+      <div><i>03</i><span><b>Friends verify their email</b><small>No purchase required · duplicate signups blocked</small></span>${icon('shop',17)}</div>
+      <div class="unlock"><i>04</i><span><b>5 verified signups: 50% off. 10: free.</b><small>A one-time upgrade, not a subscription discount</small></span>${icon('gift',17)}</div>
     </div></section>
     <section class="hero featuredLaunch"><div class="intro"><div class="eyebrow"><span class="spark">✦</span> Launch of the day</div>
     <h1>${badge(f)}${f.name}</h1><p>${f.line}</p>
@@ -135,17 +135,18 @@ function tick(){
   });
 }
 function signupCard(p,l){
-  return `<hr><div class="eyebrow">Sandbox · Referred signup</div><h3>Try a verified signup</h3>
-    <p class="tiny">Choose a fictional identity. Verification is simulated; no email address is used or message sent.</p>
+  return `<hr><div class="eyebrow">Sandbox · Referred signup</div><h3>Sign up with email · Demo</h3>
+    <p class="tiny">No purchase required. Choose a fictional identity to simulate an email signup. No address is collected and no email is sent.</p>
     <form id="signup"><label class="field">Demo identity<select name="alias">${[...new Set([buyer,...names,E.live(state,l.order).buyer])].map(n=>'<option>'+esc(n)+'</option>').join('')}</select></label>
-    <button class="btn primary full">Submit demo signup</button></form>`;
+    <button class="btn primary full">Submit demo signup</button></form>
+    ${l.mode==='hybrid'&&demoVisitor?btn('revisit','Simulate repeat visit as same friend','text'):''}`;
 }
 function verifyPage(x){
   const l=state.links.find(l=>l.code===x.code), sponsor=l&&E.live(state,l.order);
   const status=x.status==='qualified'&&!sponsor?'blocked':x.status;
   return `<div class="narrow"><div class="box">
   <div class="eyebrow">Sandbox · No email sent</div><h1>${status==='pending'?'Verification pending':status==='qualified'?'Qualified signup':'Signup blocked'}</h1>
-  <p><strong>${esc(x.buyer)}</strong> · ${product(x.product).name} · ${status==='pending'?'Not counted yet':status==='qualified'?'One verified lead credited':esc(x.reason||'Earning order reversed')}</p>
+  <p><strong>${esc(x.buyer)}</strong> · ${product(x.product).name} · ${status==='pending'?'Not counted yet':status==='qualified'?'One verified email signup credited':esc(x.reason||'Earning order reversed')}</p>
   ${status==='pending'?btn('verify','Simulate verified email','primary full',x.id)+btn('deny','Simulate failed verification','light full',x.id):''}
   ${sponsor?link('reward/'+sponsor.id,'View referrer progress '+icon('right'),'btn dark full'):''}
   ${btn('report-for','See campaign report','text full',x.product)}
@@ -153,7 +154,7 @@ function verifyPage(x){
 }
 function detail(p){
   const inCart=state.cart.includes(p.id);
-  const l=E.link(state,via,p.id), leadMode=l?.qualifier==='lead';
+  const l=E.link(state,via,p.id), leadMode=E.isEmailReward(l);
   return before('market','Discover')+`<div class="split"><section>
   <div class="line">${badge(p)}<div class="grow"><small>${p.category} · by ${p.maker}</small><h1>${p.name}</h1></div>${bookmark(p)}${vote(p)}</div>
   <p class="lead">${p.line}</p>
@@ -173,9 +174,9 @@ function detail(p){
 
 
 function attribution(id){
-  if(!via) return `<p class="notice">Source: ${source==='direct'?'Seller link':'Marketplace'}. Referral credit applies only to an eligible demo purchase.</p>`;
+  if(!via) return `<p class="notice">Source: ${source==='direct'?'Seller link':'Marketplace'}. Affiliate commission requires a qualifying purchase. Viral Upsell rewards come from verified email signups.</p>`;
   const l=E.link(state,via,id);
-  return `<div class="notice">${l?(l.type==='reward'?'Referral by '+esc(E.live(state,l.order).buyer)+'. A '+(l.qualifier==='lead'?'verified first signup':'first purchase')+' may count toward their upgrade.':'Referred by '+esc(l.affiliate)+'. They may earn 20%'+(state.partners.find(a=>a.alias===l.affiliate)?.sponsor?' and their sponsor 5%':'')+' on the linked item.')+'<br>Tracked item: '+product(id).name+' · '+esc(l.code.slice(0,6)):
+  return `<div class="notice">${l?(l.type==='reward'?E.isEmailReward(l)?'Referral by '+esc(E.live(state,l.order).buyer)+'. A verified email signup can count toward their upgrade. No purchase is needed.':'This purchase-based referral link is retired. Ask your referrer for an updated email signup link.':'Referred by '+esc(l.affiliate)+'. They may earn 20%'+(state.partners.find(a=>a.alias===l.affiliate)?.sponsor?' and their sponsor 5%':'')+' on the linked item.')+'<br>Tracked item: '+product(id).name+' · '+esc(l.code.slice(0,6)):
     'This link is inactive or belongs to another browser. You can still check out without referral credit.'}
     ${btn('unlink','Remove link','text')}</div>`;
 }
@@ -220,8 +221,11 @@ function offer(o){
   <div class="line">${badge(p,true)}<div><div class="eyebrow">Optional upgrade</div><h2>${p.name} · ${p.upgrade}</h2></div></div>
   <p class="lead">${p.perks}</p>
   <div class="line"><h2 class="grow">${cash(E.goal.price)} USD</h2><small>One-time add-on</small></div>
-  ${payment()}${btn('upgrade','Simulate $20 upgrade','primary full',o.id)}
-  ${link('reward/'+o.id,'Not now · See referral option','btn light full')}
+  <div class="milestones referralOffer"><b>Let referrals pay for your add-on.</b>
+  <p>${E.progress(state,o).hybrid?'50 points and at least one verified email signup = 50% off. 10 verified signups = free.':'5 verified email signups = 50% off. 10 = free.'} Your friends don't need to buy anything.</p>
+  ${link('reward/'+o.id,'Refer for a discount '+icon('right'),'btn primary full')}
+  ${E.progress(state,o).hybrid?'<small>This demo also adds capped points for identified visitors. Email verification remains required.</small>':''}</div>
+  ${payment()}${btn('upgrade','Buy add-on · $20 (simulated)','light full',o.id)}
   ${link('receipt/'+o.id,'Skip everything and view receipt','btn text full')}
   </div></div>`;
 }
@@ -230,26 +234,29 @@ function linkBox(url, label){
     <small>Test in this browser. Nothing is sent automatically. Another device cannot verify local demo tokens.</small>`;
 }
 function reward(o){
-  const p=product(o.items[0]),{code,count,price,kind}=E.progress(state,o), isLead=kind==='lead';
-  const unit=count===1?(isLead?'signup':'purchase'):(isLead?'signups':'purchases');
+  const p=product(o.items[0]),{code,count,price,legacy,archived,hybrid,points,visitPoints}=E.progress(state,o);
+  const unit=count===1?'signup':'signups';
   const url='p/'+p.id+'?via='+code;
   const threshold=count<5?5:10;
   return `<div class="narrow">${orderTitle(o)}
     <div class="box offer">
-      <div class="eyebrow">${icon('gift',18)} Viral upsell · Optional</div>
+      <div class="eyebrow">${icon('gift',18)} Viral upsell · ${hybrid?'Hybrid demo':'Optional'}</div>
       <h1>Earn your ${p.upgrade.toLowerCase()}.</h1>
       <p>${p.perks} Your original order is complete either way. The reward is for this one-time add-on only${o.subscription?', not your subscription':''}.</p>
       <div class="milestones">
-        <div class="line"><strong class="grow">${count} qualified ${unit}</strong><b>${price===0?'Free':cash(price)} now</b></div>
-        <progress max="10" value="${Math.min(10,count)}" aria-label="Qualified ${isLead?'signups':'purchases'}"></progress>
-        <div class="line"><small class="grow">0 · $20</small><small>5 · Half price</small><small class="grow right">10 · Free</small></div>
+        <div class="line"><strong class="grow">${count} verified email ${unit}</strong><b>${price===0?'Free':cash(price)} now</b></div>
+        <progress max="10" value="${Math.min(10,count)}" aria-label="Verified email signups"></progress>
+        <div class="line"><small class="grow">0 · $20</small><small>${hybrid?'50 pts':'5 emails'} · Half price</small><small class="grow right">10 emails · Free</small></div>
       </div>
-      <p class="tiny">Only a distinct friend's first ${isLead?'verified demo signup':'non-refunded demo purchase'} for ${p.name} counts. Clicks, duplicates and self-referrals do not. Mention your reward when sharing.</p>
-      ${!code?btn('join','Create my referral link '+icon('link'),'primary full',o.id):`
+      ${hybrid?`<p class="notice"><b>${points} point${points===1?'':'s'}</b> · ${visitPoints}/10 from eligible unique demo visitors. A verified email is worth 10 points and replaces any visit point for that friend.</p>
+       <p class="tiny">50 points and at least 1 verified email for half price. Free requires 10 verified emails. Anonymous views, repeats, pending signups and purchases alone earn no signup credit. Mention your reward when sharing.</p>`:
+       `<p class="tiny">Only new, verified email signups for ${p.name} count. Views, clicks, pending or duplicate signups, self-referrals and purchases alone don't count. Mention your reward when sharing.</p>`}
+      ${legacy?`<p class="notice">Older purchase-based link retired. ${archived} historical purchase referral${archived===1?' is':'s are'} still in the ledger, not counted as verified email signups. Already claimed upgrades stay unchanged.</p>`:''}
+      ${!code?btn('join',legacy?'Create updated email signup link':'Create my email signup link','primary full',o.id):`
        ${linkBox(absolute(url),'Your referral link')}
-       <div class="sim"><strong>Try the other side</strong><p class="tiny">Step through a visit and ${isLead?'signup':'purchase'}, or jump to the next milestone with fictional identities.</p>
+       <div class="sim"><strong>Try the other side</strong><p class="tiny">Try the friend’s email signup and verification, or jump to the next milestone using fictional identities.</p>
          ${btn('friend','Visit as a friend '+icon('right'),'light full',o.id)}
-         ${count<10?btn('milestone',`Simulate ${threshold-count} qualifying ${isLead?'signup':'sale'}${threshold-count===1?'':'s'} → ${threshold===5?'50% off':'free'}`,'light full',o.id):''}</div>
+         ${count<10?btn('milestone',`Simulate ${threshold-count} more verified signup${threshold-count===1?'':'s'} → ${threshold===5?'50% off':'free'}`,'light full',o.id):''}</div>
        ${price<E.goal.price?`${price?payment():''}${btn('upgrade',price?'Simulate $10 upgrade':'Claim free upgrade','primary full',o.id)}`:''}`}
       ${link('receipt/'+o.id,code?'View receipt':'No thanks · View receipt','btn text full')}</div>
     </div>`;
@@ -278,7 +285,7 @@ function receipt(o){
     ${o.pricing?.discount?`<div class="line"><span class="grow">${o.pricing.code}${o.subscription?' · first month only':''}</span><b>−${cash(o.pricing.discount)}</b></div>`:''}
     ${o.upgrade?`<div class="line"><span class="grow">${p.upgrade}</span><b>${cash(o.upgrade.cents)}</b></div>`:''}
     <hr><div class="line"><b class="grow">Total · USD</b><h2>${cash(o.refunded?0:o.payment.cents+(o.upgrade?.cents||0))}</h2></div>
-    <p class="notice">${o.refunded?'Reversed. This order no longer earns referral credit.':o.reason?esc(o.reason)+' · no referral credit.':valid?'Qualified referral · reward progress updated.':'Source: '+esc(o.source)+' · simulated order only.'}</p>
+    <p class="notice">${o.refunded?'Reversed. This order no longer earns referral credit.':o.reason?esc(o.reason)+' · no referral credit.':valid?'Archived purchase attribution · not counted as a verified email signup.':'Source: '+esc(o.source)+' · simulated order only.'}</p>
     ${sponsor&&E.live(state,sponsor)?link('reward/'+sponsor,'View referrer progress '+icon('right'),'btn dark full'):''}
     ${!o.upgrade&&!o.refunded?link(next+'/'+o.id,'View optional upgrade','btn light full'):''}
     ${link('market','Discover more','btn text full')}</div>${subscriptions(o)}</div>`;
@@ -291,29 +298,33 @@ function orders(seller=false) {
   ${seller&&!o.refunded?btn('refund','Refund','text',o.id):link('receipt/'+o.id,'View →','text')}</div>`).join(''):empty('No orders yet','Run a test checkout to see orders here.',btn('demo','Try checkout'));
 }
 function campaign(p){
-  const rows=E.leadRows(state,p.id), generated=rows.filter(x=>x.status!=='blocked');
-  const counted=generated.filter(x=>x.status==='qualified').length, blocked=rows.length-generated.length;
-  const subset=report==='blocked'?rows.filter(x=>x.status==='blocked'):generated;
+  const rows=E.leadRows(state,p.id), generated=rows.filter(x=>['qualified','pending'].includes(x.status));
+  const counted=generated.filter(x=>x.status==='qualified').length;
+  const rejected=rows.filter(x=>x.status==='blocked'), archived=rows.filter(x=>x.status==='archived');
+  const blocked=rejected.length, subset=report==='blocked'?rejected:report==='archived'?archived:generated;
   const activities=state.campaignEvents.filter(x=>x.product===p.id);
   return `<section id="campaign-report" class="box campaignBoard">
     <div class="line wrapline"><div class="grow"><div class="eyebrow">Viral upsell</div><h2>${p.name} · Campaign report</h2></div>
       ${btn('preview-viral','Test this campaign '+icon('right'),'dark',p.id)}</div>
     <div class="line wrapline">
       <label class="field grow">Campaign product<select id="campaignSku">${CATALOG.map(x=>`<option value="${x.id}" ${p===x?'selected':''}>${x.name}</option>`).join('')}</select></label>
-      <label class="field grow">Qualifying event for new links<select id="qualifier"><option value="sale" ${E.qualifier(state,p.id)==='sale'?'selected':''}>First paid purchase</option>
-      <option value="lead" ${E.qualifier(state,p.id)==='lead'?'selected':''}>First verified demo signup</option></select></label>
+      <label class="field grow">Referral mode for new links<select id="referralMode">
+        <option value="email" ${E.mode(state,p.id)==='email'?'selected':''}>Verified emails only (default)</option>
+        <option value="hybrid" ${E.mode(state,p.id)==='hybrid'?'selected':''}>Hybrid demo: email + visit points</option>
+      </select></label>
     </div>
-    <p class="tiny">5 qualifying referrals unlock half price. 10 unlock the one-time upgrade for free. Existing links keep their original rules.</p>
+    <p class="tiny">${E.mode(state,p.id)==='hybrid'?'Example points: 10 per verified email signup, 1 per identified unique demo visitor (cap 10). 50 points and at least 1 verified email for half price; 10 verified emails for free.':'5 verified email signups unlock half price. 10 unlock the one-time upgrade for free. Views are analytics only.'} Purchases alone never count. Existing links retain their original mode.</p>
     <div class="chips" role="group" aria-label="Lead report">
-      ${[['generated','Leads Generated · '+generated.length],['blocked','Leads Blocked · '+blocked],['timeline','Campaign Timeline · '+activities.length]].map(([k,t])=>btn('report',t,'chip',k,`aria-pressed="${report===k}"`)).join('')}
+      ${[['generated','Leads Generated · '+generated.length],['blocked','Leads Blocked · '+blocked],['timeline','Campaign Timeline · '+activities.length],...(archived.length?[['archived','Legacy purchase records · '+archived.length]]:[])].map(([k,t])=>btn('report',t,'chip',k,`aria-pressed="${report===k}"`)).join('')}
     </div>
     ${report==='generated'?`<p><b>${counted} qualified</b> · ${generated.length-counted} pending verification. Visits do not count.</p>`:
-      report==='blocked'?'<p>Attempts denied credit. A denied referral does not interrupt a completed sale.</p>':'<p>Most recent activity first. Link visits are tracked separately from referrals.</p>'}
+      report==='blocked'?'<p>Signups denied credit. Nothing is charged or sent.</p>':
+      report==='archived'?'<p>Retained historical records. Purchases cannot add to verified signup totals.</p>':'<p>Most recent activity first. Visits are tracked separately and do not count.</p>'}
     ${report==='timeline'?
       (activities.length?activities.slice(0,80).map(x=>`<div class="event"><small>${esc(shortDate(x.time))}</small><b>${esc(x.event)}</b><span>${esc(x.reason)}${x.code?' · '+esc(x.code.slice(0,6)):''}</span></div>`).join(''):'<small>No campaign activity yet.</small>'):
       (subset.length?subset.slice(0,80).map(x=>`<div class="orderLine">
-        <div class="grow"><b>${esc(x.buyer)}</b><small>${x.kind==='sale'?'Purchase':'Signup'} · ${esc(shortDate(x.at))}${x.code?' · link '+esc(x.code.slice(0,6)):''}</small></div>
-        <div><b class="lead-status ${x.status}">${x.status==='qualified'?'Qualified':x.status==='pending'?'Pending':'Blocked'}</b>
+        <div class="grow"><b>${esc(x.buyer)}</b><small>${x.kind==='legacy'?'Archived purchase':'Email signup'} · ${esc(shortDate(x.at))}${x.code?' · link '+esc(x.code.slice(0,6)):''}</small></div>
+        <div><b class="lead-status ${x.status}">${x.status==='qualified'?'Qualified':x.status==='pending'?'Pending':x.status==='archived'?'Archived':'Blocked'}</b>
         ${x.reason?`<small>${esc(x.reason)}</small>`:x.status==='pending'?link('verify/'+x.id,'Test verification →','text'):''}</div></div>`).join(''):'<small>No '+(report==='blocked'?'blocked attempts':'generated leads')+' for this campaign yet.</small>')}
     </section>`;
 }
@@ -350,7 +361,7 @@ function seller(){
     <button class="btn light full">Submit for demo review</button></form>
     ${state.drafts.map(d=>`<div class="notice"><b>${esc(d.name)} · $${esc(d.price)}</b><br>${esc(d.line)}<br>Pending review · local only</div>`).join('')}</section></div>
     ${launchForm()}
-    <section class="box"><h2>Order ledger</h2><small>Refunding a test order also removes its referral credit.</small>${orders(true)}</section>
+    <section class="box"><h2>Order ledger</h2><small>Refunding the original buyer order deactivates its reward link. Affiliate commission reversals appear below.</small>${orders(true)}</section>
     ${commissionLog()}
     <section class="box"><h2>Event log</h2>${state.events.slice(0,60).map(e=>`<div class="event"><small>${new Date(e.time).toLocaleTimeString()}</small><b>${esc(e.event)}</b><span>${esc(e.detail)}</span></div>`).join('')||'<p>No activity yet.</p>'}</section>
     ${btn('reset','Reset local demo','text')}`;
@@ -392,8 +403,9 @@ function route(){
   if(view==='buy'&&product(current)){begin(current,'direct');return;}
   const token=new URLSearchParams(params).get('via');
   if(view==='p'&&product(current)&&token){
-    via=token;source='market';buyer=pending||'Alex';pending='';
-    E.visit(state,via,current);
+    via=token;source='market';demoVisitor=pending;
+    buyer=pending||'Alex';pending='';
+    E.visit(state,via,current,demoVisitor);
     save();
   }
   render(true);
@@ -438,6 +450,8 @@ document.addEventListener('click',async e=>{
       case 'renew':E.renew(state,v,o.subscription.nextAt);toast('Simulated a full-price monthly renewal');break;
       case 'cancel-plan':E.cancel(state,v);toast('Demo subscription canceled');break;
       case 'clear-coupon':coupon='';break;
+      case 'revisit':
+        E.visit(state,via,current,demoVisitor);toast('Repeat visit recorded · no extra points');break;
       case 'add':
       case 'buy':
         if(!state.cart.includes(v)) state.cart.push(v);
@@ -469,13 +483,12 @@ document.addEventListener('click',async e=>{
         pending='Friend '+E.id().slice(0,8);
         go('p/'+o.items[0]+'?via='+E.progress(state,o).code);return;
       case 'milestone':{
-        const {count,code,kind}=E.progress(state,o);
+        const {count,code}=E.progress(state,o);
         const target=count<E.goal.half?E.goal.half:E.goal.free;
         for(let i=count;i<target;i++){
           E.visit(state,code,o.items[0]);
           const guest='Guest '+E.id().slice(0,8);
-          if(kind==='lead') E.verify(state,E.signup(state,{buyer:guest,product:o.items[0],code}).id);
-          else E.checkout(state,CATALOG,{key:E.id(),buyer:guest,items:[o.items[0]],provider:method,via:code});
+          E.verify(state,E.signup(state,{buyer:guest,product:o.items[0],code}).id);
         }
         toast(target===E.goal.free?'Free upgrade unlocked':'Half price unlocked');
         break;
@@ -507,11 +520,12 @@ document.addEventListener('change',e=>{
   if(t.name==='provider') method=t.value;
   if(t.id==='sku'||t.id==='campaignSku'){selected=t.value;report='generated';render();}
   if(t.name==='billing'){monthly=t.value==='month';render();document.querySelector('[name=billing]:checked')?.focus();}
-  if(t.id==='qualifier'){
-    state.campaignRules[selected]=t.value;
-    E.campaignEvent(state,selected,'Campaign settings updated','New links use '+(t.value==='lead'?'verified demo signup':'first purchase'));
-    save();render();toast('Updated for new referral links');
+  if(t.id==='referralMode'){
+    state.referralModes[selected]=t.value;
+    E.campaignEvent(state,selected,'Referral mode updated',t.value==='hybrid'?'Hybrid demo for new links':'Verified email only for new links');
+    save();render();toast('Updated for new links');
   }
+
 });
 document.addEventListener('submit',e=>{
   if(e.target.id==='couponForm'){
