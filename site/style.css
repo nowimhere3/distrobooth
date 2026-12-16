@@ -290,3 +290,36 @@ progress{height:13px;width:100%}
 .affiliateInvite summary:hover{color:var(--signal)}
 
 .referralOffer p{margin:4px 0 6px}
+
+/* Field guides share the demo's metal palette and work without scripts. */
+#nav nav{flex-wrap:wrap;row-gap:0}
+#nav nav a{white-space:nowrap}
+@media(max-width:380px){#nav nav{column-gap:5px}#nav nav a{font-size:12px}}
+.guide{max-width:790px;margin:auto;padding:clamp(14px,4vw,46px) 0;overflow-wrap:anywhere}
+.guide .kicker{font:600 12px/1.6 ui-monospace,monospace;text-transform:uppercase;letter-spacing:.09em;color:var(--signal)}
+.guide h1{font-size:clamp(32px,5vw,58px);letter-spacing:-.05em;line-height:1.06;text-wrap:balance;margin:17px 0}
+.guide .answer{font-size:clamp(18px,2vw,22px);line-height:1.53;color:var(--ink)}
+.guide article{font-size:17px;line-height:1.7;max-width:68ch;margin:auto}
+.guide article h2{margin:36px 0 12px}
+.guide article p,.guide article li{color:#ced0d4}
+.guide li+li{margin-top:12px}
+.guide strong{color:var(--ink)}
+.guide ol{padding-left:24px}
+.guide a:not(.guideCard,.btn){color:var(--signal);text-decoration:underline;text-underline-offset:4px}
+.guide a:hover{color:var(--ink)}
+.guide a.btn:hover{color:var(--signal-ink)}
+.guide .byline{color:var(--muted);font-size:14px;margin:20px 0 26px;border-bottom:1px solid var(--line);padding-bottom:16px}
+.guideCard,.guide aside,.guide figure{display:block;background:var(--metal);border:1px solid var(--line);padding:clamp(18px,4vw,32px);border-radius:var(--radius);margin:23px 0;box-shadow:inset 0 1px #ffffff0a}
+.guideCard:hover{border-color:var(--signal)}
+.guideCard h2{margin:14px 0;font-size:clamp(23px,3vw,32px);text-wrap:balance}
+.guide .flow{display:grid;gap:8px;grid-template-columns:repeat(3,1fr);margin:14px 0}
+.guide .flow div{background:var(--inset);padding:15px;border-radius:10px;border:1px solid var(--line);font-size:14px;color:var(--muted)}
+.guide .flow b{display:block;color:var(--ink);font-size:26px;line-height:1.4;font-variant-numeric:tabular-nums}
+.guide .flow div:last-child b{color:var(--green)}
+.guide figcaption,.guide .sources{font-size:15px;color:var(--muted)}
+.guide .sources{padding-top:22px;border-top:1px solid var(--line)}
+@media(max-width:560px){
+ .guide .flow{grid-template-columns:1fr}
+ .guide .flow div{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:9px 13px}
+ .guide .flow b{font-size:21px}
+}

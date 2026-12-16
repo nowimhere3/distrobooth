@@ -55,17 +55,19 @@ function toast(s){
   clearTimeout(toastTimer);
   toastTimer=setTimeout(()=>$('toast').classList.remove('show'),3000);
 }
+const homeTitle=document.title;
 function renderChrome(){
   $('nav').innerHTML=`<div class="wrap bar">${logo()}
     <nav>${link('market','Discover',view==='market'?'active':'')}
       ${link('seller','Seller lab',view==='seller'?'active':'')}
       ${link('partners','Affiliates',view==='partners'?'active':'')}
-      ${link('orders','Orders',view==='orders'?'active':'')}</nav>
+      ${link('orders','Orders',view==='orders'?'active':'')}
+      <a href="${$('guide-index')?'#/blog':'blog/'}" class="${view==='blog'?'active':''}">Blog</a></nav>
     <div class="end"><span class="test">${icon('test',15)} Demo</span>
     ${link('cart',icon('cart')+' Cart <b>'+state.cart.length+'</b>','cartBtn')}</div></div>`;
   $('footer').innerHTML=`<div class="wrap foot"><span>© ${esc(BRAND.name)} · ${esc(BRAND.headline)}</span><span>Demo only · Fictional listings and votes · USD · No charges</span></div>`;
   document.documentElement.style.setProperty('--accent',BRAND.accent);
-  document.title=`${({market:'Discover',partners:'Affiliates',seller:'Seller lab',orders:'Orders',cart:'Cart',checkout:'Checkout',reward:'Earn an upgrade',offer:'Optional upgrade',receipt:'Receipt'})[view]||product(current)?.name||'Preview'} · ${BRAND.name}`;
+  document.title=view==='market'?homeTitle:`${({partners:'Affiliates',seller:'Seller lab',orders:'Orders',cart:'Cart',checkout:'Checkout',reward:'Earn an upgrade',offer:'Optional upgrade',receipt:'Receipt'})[view]||product(current)?.name||'Preview'} · ${BRAND.name}`;
 }
 function cover(){
   return `<div class="cover" aria-hidden="true"><div class="editor"><div class="edBar"><i></i><i></i><i></i><span>Cutroom / Sunset reel</span><b>Export</b></div>
@@ -104,11 +106,11 @@ function market(){
       <div><i>03</i><span><b>Friends verify their email</b><small>No purchase required · duplicate signups blocked</small></span>${icon('shop',17)}</div>
       <div class="unlock"><i>04</i><span><b>5 verified signups: 50% off. 10: free.</b><small>A one-time upgrade, not a subscription discount</small></span>${icon('gift',17)}</div>
     </div></section>
-    <section class="hero featuredLaunch"><div class="intro"><div class="eyebrow"><span class="spark">✦</span> Launch of the day</div>
+    <section data-nosnippet class="hero featuredLaunch"><div class="intro"><div class="eyebrow"><span class="spark">✦</span> Launch of the day</div>
     <h1>${badge(f)}${f.name}</h1><p>${f.line}</p>
     <div class="actions">${link('p/'+f.id,'Explore product '+icon('right',18),'btn dark')}
     ${btn('demo',icon('cart',18)+' Try checkout','light')}</div></div>${cover()}</section>
-    <section class="discover"><div class="listHead"><h2>Discover launches</h2>
+    <section data-nosnippet class="discover"><div class="listHead"><h2>Discover launches</h2>
       <label class="search">${icon('find',18)}<input id="query" value="${esc(query)}" placeholder="Search products" type="search" aria-label="Search products"></label>
     </div><div class="tools"><div class="chips" id="categories">${['All','Content','Growth','Productivity','Sales','Saved'].map(c=>btn('filter',c,'chip',c,`aria-pressed="${filter===c}"`)).join('')}</div><select id="sort" aria-label="Sort products">${['Top','Newest','Lowest price'].map(x=>`<option ${sort===x?'selected':''}>${x}</option>`).join('')}</select></div><div id="results">${rows()}</div></section>`;
 }
@@ -373,6 +375,14 @@ function render(top=false){
   let body='';
   const o=state.orders.find(x=>x.id===current);
   if(view==='market') body=market();
+  // Only the single-file download embeds these templates; hosted guides are real HTML.
+  if(view==='blog'){
+    const guide=$('guide-'+(current||'index'));
+    if(guide instanceof HTMLTemplateElement){
+      body=guide.innerHTML;
+      document.title=guide.dataset.title;
+    }
+  }
   if(view==='seller') body=seller();
   if(view==='verify'){
     const entry=state.leads.find(l=>l.id===current);
@@ -387,6 +397,7 @@ function render(top=false){
       view==='reward'||E.progress(state,o).code?reward(o):offer(o);
   }
   if(!body) body=empty('Not available here','Demo orders only exist in the browser that made them.',link('market','Explore launches','btn dark'));
+  if(view!=='market'&&view!=='blog') body='<div data-nosnippet>'+body+'</div>';
   $('content').innerHTML='<div class="wrap">'+(temporary?'<p class="notice">Storage unavailable. This preview is temporary.</p>':'')+body+'</div>';
   tick();
   if(top){$('content').focus({preventScroll:true});window.scrollTo(0,0);}

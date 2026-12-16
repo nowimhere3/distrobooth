@@ -39,3 +39,7 @@ python3 tests/smoke.py preview.html
 ```
 
 The engine tests use only Node built-ins (tested with Node 24). Browser tests require Python Playwright with Chromium installed, or set `CHROMIUM` to a compatible executable. They run on a loopback subdirectory and optionally the bundled file at desktop and phone widths. Live processor, cross-device, real verification/delivery, third-party hosting and payout tests are intentionally outside this demo.
+
+## Blog and search preview
+
+Serve `site/` over HTTP as above, or use the portable bundle to read the guides offline. After a rebrand in `site/config.js` or an editorial edit in [tools/guides.cjs](tools/guides.cjs), run `node tools/search.cjs` to refresh the checked-in static pages and sitemap. No packages required. See [search and answer publishing](docs/search-and-answers.md) for base URLs, test commands, crawler settings and production checks.
