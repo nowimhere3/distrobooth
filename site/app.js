@@ -126,6 +126,14 @@ function launchTimer(id){
   return `<p class="timer" data-launch="${end}"><span></span><small>Set by the seller · ${esc(shortDate(end))} (local time)</small></p>`;
 }
 function tick(){
+  const box=$('acceptMonthly');
+  if(box){
+    const now=Date.now(),items=state.cart.map(product);
+    const q=E.quote(state,items,{monthly,coupon,now});
+    if(E.monthlyTerms(state,items,q,now)?.token!==box.dataset.terms){
+      render();toast('Monthly terms changed. Review the updated total.');return;
+    }
+  }
   document.querySelectorAll('[data-launch]').forEach(el=>{
     const ms=Number(el.dataset.launch)-Date.now();
     const t=Math.max(0,Math.floor(ms/1000));
@@ -184,11 +192,38 @@ const names=['Alex','Sam','Jo','Rae','Kim'];
 function payment(){
   return `<fieldset><legend>Simulated payment</legend><div class="methods">${E.methods.map(m=>`<label><input type="radio" name="provider" value="${m}" ${method===m?'checked':''}>${m}</label>`).join('')}</div></fieldset>`;
 }
+// Acknowledge the displayed quote only; never keep a checked box across renders.
+function updateMonthly(clear=false){
+  const box=$('acceptMonthly');
+  if(!box) return;
+  const typed=document.querySelector('#couponForm [name=coupon]').value.trim().toUpperCase();
+  if(clear||typed!==coupon) box.checked=false;
+  box.disabled=typed!==coupon;
+  $('pendingCode').hidden=!box.disabled;
+  document.querySelector('[data-do=pay]').disabled=box.disabled||!box.checked;
+}
+function renewalCard(plan,q,terms,confirm){
+  if(!terms) return '<p class="notice">Resolve the coupon before reviewing the monthly terms.</p>';
+  const once=q.subtotal-q.installment;
+  return `<section class="renewalCard" aria-label="Monthly billing schedule">
+    <strong>${plan.name} · ${cash(q.installment-q.discount)} for month one</strong>
+    ${once?`<small>Other items: ${cash(once)} once. They do not renew.</small>`:''}
+    ${q.discount?`<small>FIRST20 ends after the first payment. ${terms.cutoff===null?'No redemption cutoff set.':'Redeem before '+new Date(terms.cutoff).toISOString().replace('T',' ').replace('Z',' UTC')+'.'}</small>`:''}
+    <div class="nextBill"><b>${cash(q.installment)} per subsequent month</b>
+    <span>Next test billing date: <time datetime="${terms.nextDay}">${terms.nextDay} UTC</time></span></div>
+    <small>Renewals run only when you simulate them. Cancel on your receipt to stop future renewals without refunding earlier payments.</small>
+    ${confirm?`<small id="pendingCode" role="status" hidden>Apply your edited coupon or restore the previous code first.</small>
+      <label class="monthlyCheck"><input type="checkbox" autocomplete="off" id="acceptMonthly" data-terms="${esc(terms.token)}">
+      <span>I understand the demo total is ${cash(q.total)} now, then ${cash(q.installment)}/month until canceled.</span></label>`:''}
+  </section>`;
+}
 function cart(confirm){
   if(!state.cart.length) return empty('Your cart is empty','Pick a launch, or try a complete demo with Cutroom.',btn('demo','Try checkout')+link('market','Discover products','btn light'));
   const items=state.cart.map(product);
   const plan=items.find(p=>p.plan);
-  const q=E.quote(state,items,{monthly,coupon});
+  const now=Date.now();
+  const q=E.quote(state,items,{monthly,coupon,now});
+  const terms=E.monthlyTerms(state,items,q,now);
   const total=cash(q.total);
   const tracked=state.links.find(l=>l.code===via);
   const target=items.find(p=>tracked?.product===p.id)||items[0];
@@ -209,8 +244,8 @@ function cart(confirm){
   <aside class="box"><h2>Order summary</h2><div class="line"><span class="grow">Digital licenses</span>${items.length}</div>
     ${q.discount?`<div class="line"><span class="grow">Subtotal</span>${cash(q.subtotal)}</div><div class="line"><span class="grow">FIRST20</span>−${cash(q.discount)}</div>`:''}
     <hr><div class="line"><strong class="grow">${monthly?'Due today':'Total'} · USD</strong><h2>${total}</h2></div>
-    ${monthly&&plan?`<p class="notice">${cash(plan.plan.cents)} per subsequent month, until canceled. No coupon or affiliate credit on renewals. The optional studio pack is a separate one-time add-on.</p>`:''}
-    ${confirm?btn('pay',`Simulate ${total} purchase `+icon('right'),'primary full',key,q.reason?'disabled':''):link('checkout','Checkout '+icon('right'),'btn primary full')}
+    ${monthly&&plan?renewalCard(plan,q,terms,confirm):''}
+    ${confirm?btn('pay',`Simulate ${total} purchase `+icon('right'),'primary full',key,q.reason||monthly?'disabled':''):link('checkout','Checkout '+icon('right'),'btn primary full')}
     <small>No card needed. No charge or delivery. The optional upgrade comes after this purchase.</small>
   </aside></div>`;
 }
@@ -267,7 +302,7 @@ function subscriptions(o){
   const canceled=sub.cancelledAt||o.refunded;
   return `<section class="box"><h2>Demo subscription</h2>
     <p>${product(sub.product).name} · ${cash(sub.cents)}/month · ${canceled?'Canceled · no future renewals':'Active'}</p>
-    ${!canceled?`<p class="tiny">Next billing date: ${esc(shortDate(sub.nextAt))}. This is a simulation only; nothing will run automatically.</p>
+    ${!canceled?`<p class="tiny">Next test billing date: ${new Date(sub.nextAt).toISOString().slice(0,10)} UTC. Nothing runs automatically. Cancel to stop future renewals without refunding prior payments.</p>
       ${btn('renew','Simulate next monthly renewal','light full',o.id)}
       ${btn('cancel-plan','Cancel demo subscription','text full',o.id)}`:''}
     ${sub.renewals.map(r=>`<div class="line"><span class="grow">${esc(shortDate(r.at))} · Renewal</span><b>${cash(r.cents)}</b></div>`).join('')}
@@ -466,7 +501,13 @@ document.addEventListener('click',async e=>{
         break;
       case 'pay':{
         if(v!==key||!state.cart.length) return;
-        const result=E.checkout(state,CATALOG,{key,buyer,items:state.cart,provider:method,via,source,monthly,coupon});
+        const box=$('acceptMonthly');
+        if(monthly){
+          updateMonthly();
+          if(!box?.checked||box.disabled) return;
+        }
+        const result=E.checkout(state,CATALOG,{key,buyer,items:state.cart,provider:method,via,source,monthly,coupon,
+          acknowledgedTerms:box?.dataset.terms});
         key=E.id();buyer='Alex';via='';source='market';state.cart=[];monthly=false;coupon='';
         save();go((result.source==='reward'?'receipt/':'offer/')+result.id);return;
       }
@@ -511,11 +552,14 @@ document.addEventListener('click',async e=>{
   }catch(error){toast(error.message);}
 });
 document.addEventListener('input',e=>{
+  if(e.target.name==='coupon') updateMonthly(true);
   if(e.target.id==='query'){query=e.target.value;$('results').innerHTML=rows();}
 });
 document.addEventListener('change',e=>{
   const t=e.target;
   if(t.id==='sort'){sort=t.value;$('results').innerHTML=rows();}
+  if(t.id==='acceptMonthly') updateMonthly();
+  if(t.id==='buyer'||t.name==='provider') updateMonthly(true);
   if(t.id==='buyer') buyer=t.value;
   if(t.name==='provider') method=t.value;
   if(t.id==='sku'||t.id==='campaignSku'){selected=t.value;report='generated';render();}

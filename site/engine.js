@@ -126,6 +126,14 @@ const Commerce = (() => {
     d.setUTCDate(Math.min(day,max));
     return d.getTime();
   }
+  // A local disclosure snapshot, not authentication or a payment authorization.
+  function monthlyTerms(s,products,q,now){
+    if(!q.plan||q.reason) return null;
+    const nextDay=new Date(nextMonth(now)).toISOString().slice(0,10);
+    const cutoff=q.code===FIRST?s.launches[q.plan]??null:null;
+    const token=JSON.stringify([products.map(p=>p.id),q.plan,q.total,q.installment,q.code,q.discount,cutoff,nextDay]);
+    return {nextDay,cutoff,token};
+  }
   function cancel(s,orderId,now=Date.now()){
     const o=live(s,orderId);
     if(!o?.subscription) throw Error('No active demo subscription');
@@ -146,7 +154,7 @@ const Commerce = (() => {
     return capture;
   }
   // Purchases may earn affiliate commission, but never Viral Upsell reward credit.
-  function checkout(s, catalog, {key, buyer, items, provider, via, source='market', monthly=false, coupon='', now=Date.now()}) {
+  function checkout(s, catalog, {key, buyer, items, provider, via, source='market', monthly=false, coupon='', acknowledgedTerms=null, now=Date.now()}) {
     const prior=s.orders.find(o=>o.key===key);
     if(prior) return prior;
     const products=items.map(p=>catalog.find(x=>x.id===p));
@@ -155,6 +163,8 @@ const Commerce = (() => {
     const pricing=quote(s,products,{monthly,coupon,now});
     if(pricing.reason) throw Error(pricing.reason+' · remove or replace it');
     if(monthly&&!pricing.plan) throw Error('No monthly plan in cart');
+    if(monthly&&acknowledgedTerms!==monthlyTerms(s,products,pricing,now).token)
+      throw Error('Review and acknowledge the current monthly terms.');
     const payment=gateways[provider].capture(pricing.total);
     const l=s.links.find(x=>x.code===via && items.includes(x.product) && link(s,via,x.product));
     let why=via&&!l?'Unrecognized or inactive link':null;
@@ -231,6 +241,6 @@ const Commerce = (() => {
       }
     }
   }
-  return {id,fresh,hydrate,quote,cancel,renew,isEmailReward,mode,signup,verify,leadRows,campaignEvent,methods,aliases,enroll,rates,goal,live,link,addLink,visit,checkout,progress,upgrade,refund,note};
+  return {id,fresh,hydrate,quote,monthlyTerms,cancel,renew,isEmailReward,mode,signup,verify,leadRows,campaignEvent,methods,aliases,enroll,rates,goal,live,link,addLink,visit,checkout,progress,upgrade,refund,note};
 })();
 if(typeof module!=='undefined') module.exports=Commerce;

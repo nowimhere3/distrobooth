@@ -189,6 +189,7 @@ def run(browser, url, width):
         click('Apply coupon')
         text('$12')
         text('$15 per subsequent month')
+        find('#acceptMonthly').check()
         act('pay')
         click('Skip everything and view receipt')
         text('FIRST20 · first month only')

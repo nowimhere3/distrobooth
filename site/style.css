@@ -290,3 +290,13 @@ progress{height:13px;width:100%}
 .affiliateInvite summary:hover{color:var(--signal)}
 
 .referralOffer p{margin:4px 0 6px}
+
+/* Keep recurrence terms with the total, not below the payment action. */
+.renewalCard{margin:12px 0 0;padding:16px;border:1px solid var(--line);border-radius:12px;background:var(--inset);font-size:14px}
+.renewalCard small{margin-top:6px}
+.renewalCard small[hidden]{display:none}
+.renewalCard #pendingCode{color:var(--signal)}
+.nextBill{display:grid;gap:2px;border-left:3px solid var(--signal);padding-left:12px;margin:14px 0}
+.nextBill b{color:var(--signal);font-size:16px}
+.monthlyCheck{display:flex;align-items:flex-start;gap:10px;margin-top:12px;padding-top:12px;border-top:1px solid var(--line);cursor:pointer}
+.monthlyCheck input{flex:0 0 auto;width:19px;height:19px;margin:2px 0 0}

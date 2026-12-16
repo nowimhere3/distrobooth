@@ -1,0 +1,10 @@
+# Monthly checkout rehearsal
+
+Choose **Try checkout → Monthly**. Apply **FIRST20** with the launch offer active. Cutroom shows $12 for month one and $15 for each later month. Additional one-time items only affect today's total. Review the schedule, tick the acknowledgement and simulate the purchase. The receipt lets you simulate one renewal at a time or cancel future renewals. No provider calls, reminders, scheduled charges or real subscription are involved.
+
+- The existing calendar uses **UTC**. The preview and receipt label the same UTC day. For example, January 31, 2028 renews February 29, then March 31. The existing seller timer uses local time; the applied monthly coupon also shows its precise UTC cutoff, if one is set. Redemption at or after cutoff fails.
+- Checkout starts unchecked. Editing the coupon blocks monthly payment until the code is applied or restored. Changing buyer, provider or billing mode, and re-rendering checkout after changes, requires a fresh tick. Expiry or a changed next billing date refreshes the displayed quote. The engine independently rejects changed or missing terms before a new monthly capture. One-time payments need no acknowledgement.
+- The disclosure token is a browser-local comparison of items, plan, total, recurring price, coupon, discount, cutoff and billing date. It is **not** secure evidence of consent. A real integration needs authenticated, server-authoritative quotes, independent provider-state verification, and a durable record of terms and affirmative consent.
+- Integration note: other test callers making new monthly orders must pass the accepted snapshot as `acknowledgedTerms` from `Commerce.monthlyTerms(state, products, quote, now).token`. Do not silently generate acceptance for a buyer. Reconcile additional prices and renewal rules if combining branches.
+
+Test with `node --test tests/*.test.cjs`, then `python tools/bundle.py /tmp/monthly.html`. With Playwright and Chromium available, run `python tests/billing.py /tmp/monthly.html` and `python tests/smoke.py /tmp/monthly.html` for local HTTP and offline paths.

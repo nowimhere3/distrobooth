@@ -58,7 +58,9 @@ test('all new campaigns ignore legacy sale settings and credit unique verified e
 test('coupon affects first billing only, with correct monthly schedule, repeat renewal rejection and cancellation',()=>{
   const s=E.fresh();
   const now=Date.UTC(2026,0,31,12);
-  const o=buy(s,{items:['cutroom'],coupon:'FIRST20',monthly:true,now});
+  const q=E.quote(s,[CATALOG[1]],{coupon:'FIRST20',monthly:true,now});
+  const acknowledgedTerms=E.monthlyTerms(s,[CATALOG[1]],q,now).token;
+  const o=buy(s,{items:['cutroom'],coupon:'FIRST20',monthly:true,now,acknowledgedTerms});
   assert.equal(o.payment.cents,1200);
   assert.equal(o.pricing.discount,300);
   const d=o.subscription.nextAt;
