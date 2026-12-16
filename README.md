@@ -30,6 +30,17 @@ Visit [the local demo](http://127.0.0.1:8080/). No app dependencies or build ste
 - For affiliate attribution, the first simulated captured purchase of a product by a distinct eligible alias counts, not a visit, signup, upgrade, self-referral, or repeat. A refunded first order cannot be replayed for new credit. Refunds reverse affiliate credit and invalidate links from reversed earning orders. Legacy purchase-only reward links are retired; an existing order can mint a new email signup link, while older purchases are preserved under **Legacy purchase records** and never count as email signups. Already claimed rewards remain intact; no automatic rebill. The test engine uses cents, duplicate checkout keys and a single immediate sponsor. Affiliate commissions are calculated on the eligible item’s net initial payment, never on signups, add-ons or renewals. No actual payments have been integrated.
 - A static browser cannot securely establish identity, handle concurrent writes, prevent tampering or prove payment. Do not rely on it for cross-user referral tracking. Production requires server-side identities, durable ledger, tenant isolation, offer snapshots, verified payment events, fraud checks and provider onboarding. See the [commerce engine research and build plan](docs/commerce-engine-notes.md) for platform comparisons, license considerations and payment boundaries.
 
+## Seller lab → Sell anywhere → Preview JV Page Kit
+
+Choose a demo product or append `#/jv/cutroom` to the running demo URL. Compare the two seller-hosted destinations:
+
+- **Sales page** for buyers. The seller presents the product and places checkout behind the Buy button. Direct checkout resets affiliate attribution in this sandbox. To rehearse an attributed sale, use an affiliate’s tracked product link in the same browser instead.
+- **JV page** for potential affiliates. The sample brief gives the target audience, a demonstration idea, pricing, commission rules and placeholders for launch details and links. **Select Markdown** highlights the draft for manual copying into your editor. Nothing is published, uploaded or sent.
+
+Affiliates enroll once. Requesting permission to promote a particular offer is a proposed step, not another registration. All demo offers are open. The two seller addresses are inert examples, not hosting, an upload service or cross-domain tracking. The draft uses fictional catalog information and the demo commission rates, never a browser URL, invite code or order record.
+
+Design references: [JVZoo’s launch calendar](https://blog.jvzoo.com/how-to-use-jvzoo-launch-calendar/) distinguishes sales and JV page URLs and describes requests for promotion. [WarriorPlus Shared Products](https://help.warriorplus.com/en/articles/15295784-what-are-shared-products-and-how-can-i-use-them) lists a separate optional JV Details URL. Those examples inform the page split, not the sample rates.
+
 ## Tests
 
 ```sh

@@ -290,3 +290,10 @@ progress{height:13px;width:100%}
 .affiliateInvite summary:hover{color:var(--signal)}
 
 .referralOffer p{margin:4px 0 6px}
+
+.jvKit{max-width:880px;margin:auto}
+.jvKit h1,.jvKit h2{margin-top:5px}
+.jvKit .sellerGrid .box{margin:0}
+.jvKit code{display:block;font-size:13px;background:var(--inset);padding:10px 12px;margin-top:14px;border-radius:8px;white-space:normal}
+.jvKit h3+p{white-space:pre-line;margin:6px 0 20px;max-width:74ch}
+.jvKit textarea{font-family:ui-monospace,monospace}

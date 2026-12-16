@@ -58,14 +58,14 @@ function toast(s){
 function renderChrome(){
   $('nav').innerHTML=`<div class="wrap bar">${logo()}
     <nav>${link('market','Discover',view==='market'?'active':'')}
-      ${link('seller','Seller lab',view==='seller'?'active':'')}
+      ${link('seller','Seller lab',view==='seller'||view==='jv'?'active':'')}
       ${link('partners','Affiliates',view==='partners'?'active':'')}
       ${link('orders','Orders',view==='orders'?'active':'')}</nav>
     <div class="end"><span class="test">${icon('test',15)} Demo</span>
     ${link('cart',icon('cart')+' Cart <b>'+state.cart.length+'</b>','cartBtn')}</div></div>`;
   $('footer').innerHTML=`<div class="wrap foot"><span>© ${esc(BRAND.name)} · ${esc(BRAND.headline)}</span><span>Demo only · Fictional listings and votes · USD · No charges</span></div>`;
   document.documentElement.style.setProperty('--accent',BRAND.accent);
-  document.title=`${({market:'Discover',partners:'Affiliates',seller:'Seller lab',orders:'Orders',cart:'Cart',checkout:'Checkout',reward:'Earn an upgrade',offer:'Optional upgrade',receipt:'Receipt'})[view]||product(current)?.name||'Preview'} · ${BRAND.name}`;
+  document.title=`${({market:'Discover',partners:'Affiliates',seller:'Seller lab',jv:'JV Page Kit',orders:'Orders',cart:'Cart',checkout:'Checkout',reward:'Earn an upgrade',offer:'Optional upgrade',receipt:'Receipt'})[view]||product(current)?.name||'Preview'} · ${BRAND.name}`;
 }
 function cover(){
   return `<div class="cover" aria-hidden="true"><div class="editor"><div class="edBar"><i></i><i></i><i></i><span>Cutroom / Sunset reel</span><b>Export</b></div>
@@ -340,6 +340,53 @@ function launchForm(){
     ${cutoff?btn('launch-clear','Remove cutoff (coupon active)','text'):''}
     </section>`;
 }
+// Only public, fictional catalog data goes in the brief. Never export a demo URL,
+// browser path, saved draft, affiliate code, or customer record.
+function jvPageKit(p){
+  const offer=cash(p.price*100)+' once'+(p.plan?' or '+cash(p.plan.cents)+'/'+p.plan.period:'');
+  const headline=`Promote ${p.name} by ${p.maker}`;
+  const audience={
+    cutroom:'Creators turning long recordings into short, captioned clips.',
+    wave:'Voice editors who want shorter pauses without an unnatural cut.',
+    orbit:'Store owners comparing which partners drive sales.',
+    stack:'People with a task list that doesn’t fit into one day.',
+    pulse:'Sales teams deciding which conversations need a reply.',
+    sprout:'Community hosts who need to verify referral results.',
+    scope:'Service providers turning client briefs into estimates.',
+    stitch:'Project teams passing decisions between work sessions.'
+  };
+  const sections=[
+    ['Who it’s for', `${audience[p.id]||p.line}\nRequirements: ${p.needs}.`],
+    ['What to demonstrate',p.about],
+    ['Sample launch terms', `${offer} (USD). Launch: [date, time and time zone]. Sales page preview: [seller URL].`],
+    ['What earns commission', `${E.rates.direct}% of the linked item’s first qualifying payment after discounts. An eligible sponsor earns ${E.rates.sponsor}% on that same amount. No credit for signing up, repeat customers, self-referrals, renewals or upgrades. Refunds reverse credit.`],
+    ['Buyer rewards are separate', 'Viral Upsell rewards help customers earn an upgrade. An email signup or visit never pays an affiliate commission.'],
+    ['How to promote', `Join ${BRAND.name} once: [affiliate signup]. If this offer requires approval, request it here: [offer request]. Use your own tracked link from [affiliate dashboard], not the preview URL. Disclose that you may earn a commission.`]
+  ];
+  const draft=['# '+headline,'Fictional demo · Sample terms only · No payouts',
+    ...sections.map(([title,body])=>'## '+title+'\n\n'+body)].join('\n\n');
+  return `<div class="jvKit">
+    ${before('seller','Back to Seller lab')}
+    <div class="eyebrow">Seller lab · Preview only</div><h1>JV Page Kit</h1>
+    <p>Give buyers a sales page and potential partners a launch brief. You host both on your site.</p>
+    <div class="sellerGrid">
+      <section class="box"><div class="eyebrow">For buyers</div><h2>Sales page</h2>
+        <code>https://seller.example/<wbr>${esc(p.id)}</code>
+        <p>Show ${esc(p.name)} in action. Put the ${esc(BRAND.name)} checkout behind your Buy button.</p>
+        <small>Direct checkout starts a fresh cart without affiliate credit. It’s not a partner link.</small></section>
+      <section class="box"><div class="eyebrow">For potential affiliates</div><h2>JV page</h2>
+        <code>https://seller.example/<wbr>${esc(p.id)}/jv</code>
+        <p>Invite partners to promote this offer. They join once, then request access only if an offer requires it.</p>
+        <small>Approval is a template option only. All demo offers are open. Neither address is live.</small></section>
+    </div>
+    <section class="box"><div class="line">${badge(p,true)}<div class="grow"><div class="eyebrow">Partner brief · Sample</div><h2>${esc(headline)}</h2></div></div>
+      ${sections.map(([title,body])=>`<h3>${esc(title)}</h3><p>${esc(body)}</p>`).join('')}
+      <hr><h3>Take the draft with you</h3>
+      <p class="tiny">Select and copy the Markdown into your editor. Replace the placeholders and confirm terms before publishing. This preview doesn’t upload or send anything.</p>
+      ${btn('select-brief','Select Markdown','primary')}
+      <label class="field">JV page draft<textarea id="jvDraft" rows="6" readonly>${esc(draft)}</textarea></label>
+    </section></div>`;
+}
 function seller(){
   const p=product(selected),live=state.orders.filter(o=>!o.refunded);
 
@@ -350,6 +397,7 @@ function seller(){
     <div class="sellerGrid">
     <section class="box"><h2>Sell anywhere</h2>
     <label class="field">Demo product<select id="sku">${CATALOG.map(x=>`<option value="${x.id}" ${x.id===selected?'selected':''}>${x.name}</option>`).join('')}</select></label>
+    ${link('jv/'+p.id,'Preview JV Page Kit '+icon('right',16),'btn dark full')}
     ${linkBox(absolute('buy/'+p.id),'Direct checkout for a sales page')}
     ${link('buy/'+p.id,'Try direct checkout →','btn text')}
     ${btn('partner','Affiliate signup & JV links','light full',p.id)}
@@ -374,6 +422,7 @@ function render(top=false){
   const o=state.orders.find(x=>x.id===current);
   if(view==='market') body=market();
   if(view==='seller') body=seller();
+  if(view==='jv'&&product(current)) body=jvPageKit(product(current));
   if(view==='verify'){
     const entry=state.leads.find(l=>l.id===current);
     if(entry) body=verifyPage(entry);
@@ -422,6 +471,10 @@ document.addEventListener('click',async e=>{
   const o=state.orders.find(x=>x.id===v);
   try{
     switch(action){
+      case 'select-brief':{
+        const field=$('jvDraft');
+        field.focus();field.select();toast('Draft selected. Use Copy to take it with you.');return;
+      }
       case 'vote':
       case 'save':
         toggle(action==='vote'?state.votes:state.saved,v);
@@ -518,7 +571,7 @@ document.addEventListener('change',e=>{
   if(t.id==='sort'){sort=t.value;$('results').innerHTML=rows();}
   if(t.id==='buyer') buyer=t.value;
   if(t.name==='provider') method=t.value;
-  if(t.id==='sku'||t.id==='campaignSku'){selected=t.value;report='generated';render();}
+  if(t.id==='sku'||t.id==='campaignSku'){selected=t.value;report='generated';render();$(t.id).focus({preventScroll:true});}
   if(t.name==='billing'){monthly=t.value==='month';render();document.querySelector('[name=billing]:checked')?.focus();}
   if(t.id==='referralMode'){
     state.referralModes[selected]=t.value;

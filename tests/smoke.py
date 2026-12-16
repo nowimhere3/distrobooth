@@ -27,6 +27,41 @@ def run(browser, url, width):
     try:
         page.goto(url)
         text('Discover launches')
+        # Seller lab → product-specific partner brief. Never submit a form or
+        # follow a seller URL. Selection works offline without clipboard access.
+        page.get_by_role('link', name='Seller lab').press('Enter')
+        text('Sell anywhere')
+        saved = page.evaluate('JSON.stringify(localStorage)')
+        for sku, maker, price in [('pulse','Oak & Lake','$29 once'), ('cutroom','Kite Studio','$39 once or $15/month')]:
+            find('#sku').focus()
+            find('#sku').select_option(sku)
+            expect(find('#sku')).to_be_focused()
+            page.keyboard.press('Tab')
+            expect(find(f'a[href="#/jv/{sku}"]')).to_be_focused()
+            page.keyboard.press('Enter')
+            text('JV Page Kit')
+            text('Approval is a template option only')
+            expect(find('.jvKit code')).to_have_text([f'https://seller.example/{sku}',f'https://seller.example/{sku}/jv'])
+            assert not find('.jvKit a:not([href="#/seller"]), .jvKit form').count()
+            page.keyboard.press('Tab')
+            expect(find('.jvKit .back')).to_be_focused()
+            page.keyboard.press('Tab')
+            expect(find('[data-do=select-brief]')).to_be_focused()
+            page.keyboard.press('Enter')
+            draft=find('#jvDraft')
+            expect(draft).to_be_focused()
+            assert draft.evaluate('f=>f.readOnly && !f.selectionStart && f.selectionEnd===f.value.length')
+            brief=draft.input_value()
+            for phrase in (maker,price,'20%','5%','[offer request]','[seller URL]','No payouts','Buyer rewards are separate'):
+                assert phrase in brief, phrase
+            assert '://' not in brief and '#/' not in brief and '?via' not in brief
+            page.keyboard.press('Shift+Tab')
+            page.keyboard.press('Shift+Tab')
+            page.keyboard.press('Enter')
+            text('Sell anywhere')
+            expect(find('#sku')).to_have_value(sku)
+            assert page.evaluate('JSON.stringify(localStorage)')==saved
+        click('Discover')
         act('vote')
         text('185')
         act('save')
