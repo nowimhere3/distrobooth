@@ -290,3 +290,10 @@ progress{height:13px;width:100%}
 .affiliateInvite summary:hover{color:var(--signal)}
 
 .referralOffer p{margin:4px 0 6px}
+
+.parkedCart{margin-block:16px}
+.parkedCart .btn{margin:6px 8px 4px 0}
+.recoverySteps{display:flex;flex-wrap:wrap;gap:10px;margin:18px 0}
+.recoverySteps>div{flex:1 0 135px;padding:14px 16px;border:1px solid var(--line);border-radius:12px;background:var(--inset)}
+.recoverySteps b{display:block;font-size:24px;font-variant-numeric:tabular-nums;color:var(--green)}
+.cartBtn b.parkedBadge{width:auto;border-radius:6px;padding:2px 5px}

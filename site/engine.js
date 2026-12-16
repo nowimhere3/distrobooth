@@ -2,7 +2,7 @@
 const Commerce = (() => {
   const id = () => Array.from(crypto.getRandomValues(new Uint8Array(8)),
     byte => byte.toString(16).padStart(2,'0')).join('');
-  const fresh = () => ({leads:[], campaignEvents:[], referralModes:{}, demoVisits:[], launches:{}, partners:[], votes:[],saved:[], orders:[], links:[], events:[], cart:[], drafts:[]});
+  const fresh = () => ({recovery:{parked:0,resumed:0,converted:0},leads:[], campaignEvents:[], referralModes:{}, demoVisits:[], launches:{}, partners:[], votes:[],saved:[], orders:[], links:[], events:[], cart:[], drafts:[]});
   const hydrate = data => ({...fresh(), ...(data||{})});
   const methods = ['Stripe', 'PayPal'];
   const gateways = Object.fromEntries(methods.map(name => [name, {
@@ -118,6 +118,39 @@ const Commerce = (() => {
     const discount=code===FIRST&&!reason?Math.round((monthly?installment:item.price*100)*.2):0;
     return {subtotal,discount,installment,code,reason,total:subtotal-discount,plan:monthly&&item?item.id:null};
   }
+  // One explicit, local save slot. No visitor identity, provider, URL, price or user-entered text.
+  function park(s,catalog,{monthly=false,coupon='',via='',source='market',now=Date.now()}={}){
+    const r=s.recovery;
+    if(r.slot||!s.cart.length||!r.eligible||via||source!=='market')
+      throw Error('Only a new marketplace cart without a referral can be parked in an empty slot.');
+    const items=s.cart.map(id=>catalog.find(p=>p.id===id));
+    if(items.some(p=>!p)||new Set(s.cart).size!==s.cart.length) throw Error('Review these items first.');
+    const q=quote(s,items,{monthly,coupon,now});
+    if(q.reason||(monthly&&!q.plan)) throw Error('Review billing and remove invalid coupons before parking.');
+    r.slot={items:[...s.cart],monthly:!!q.plan,first:q.code===FIRST};
+    r.parked++;
+    r.eligible=false;
+    r.active=false;
+    s.cart=[];
+  }
+  function resume(s,catalog,{via='',source='market'}={}){
+    const r=s.recovery, slot=r.slot;
+    if(!slot||s.cart.length||via||source!=='market') throw Error('Finish the current cart or linked visit first.');
+    if(!Array.isArray(slot.items)||!slot.items.length||new Set(slot.items).size!==slot.items.length||
+       slot.items.some(id=>!catalog.some(p=>p.id===id))||
+       slot.monthly&&!catalog.some(p=>p.plan&&slot.items.includes(p.id)))
+      throw Error('A saved item or plan is unavailable. Clear the parked cart to start over.');
+    s.cart=[...slot.items];
+    delete r.slot;
+    r.resumed++;
+    r.eligible=true;
+    r.active={monthly:!!slot.monthly,first:!!slot.first};
+    return {monthly:!!slot.monthly,coupon:slot.first?FIRST:''};
+  }
+  function resetRecovery(s,eligible=false){
+    s.recovery.active=false;
+    s.recovery.eligible=eligible;
+  }
   function nextMonth(at,anchor){
     const d=new Date(at),day=anchor||d.getUTCDate();
     d.setUTCDate(1);
@@ -181,6 +214,10 @@ const Commerce = (() => {
       via:l?.code,reason:why,at:now};
     if(pricing.plan) order.subscription={product:pricing.plan,nextAt:nextMonth(now),cents:pricing.installment,renewals:[]};
     s.orders.unshift(order);
+    if(s.recovery.active&&source==='market'&&!via&&items.length===s.cart.length&&items.every((v,i)=>s.cart[i]===v)){
+      s.recovery.converted++;
+      s.recovery.active=false;
+    }
     note(s,'Order captured',order.id.slice(0,6)+' · '+buyer+' · '+(why||order.source));
     for(const c of commissions) note(s,'T'+c.tier+' commission simulated',c.alias+' · '+order.id.slice(0,6)+' · $'+(c.cents/100).toFixed(2));
     return order;
@@ -231,6 +268,6 @@ const Commerce = (() => {
       }
     }
   }
-  return {id,fresh,hydrate,quote,cancel,renew,isEmailReward,mode,signup,verify,leadRows,campaignEvent,methods,aliases,enroll,rates,goal,live,link,addLink,visit,checkout,progress,upgrade,refund,note};
+  return {id,fresh,hydrate,park,resume,resetRecovery,quote,cancel,renew,isEmailReward,mode,signup,verify,leadRows,campaignEvent,methods,aliases,enroll,rates,goal,live,link,addLink,visit,checkout,progress,upgrade,refund,note};
 })();
 if(typeof module!=='undefined') module.exports=Commerce;

@@ -13,6 +13,10 @@ let view='market', current='', toastTimer;
 try {
   state=E.hydrate(JSON.parse(localStorage.getItem(STORE)));
   if(!Array.isArray(state.orders)) state=E.fresh();
+  if(state.recovery.active){
+    monthly=state.recovery.active.monthly;
+    coupon=state.recovery.active.first?'FIRST20':'';
+  }
 } catch { temporary=true; }
 function save() {
   try {localStorage.setItem(STORE, JSON.stringify(state));}
@@ -62,7 +66,7 @@ function renderChrome(){
       ${link('partners','Affiliates',view==='partners'?'active':'')}
       ${link('orders','Orders',view==='orders'?'active':'')}</nav>
     <div class="end"><span class="test">${icon('test',15)} Demo</span>
-    ${link('cart',icon('cart')+' Cart <b>'+state.cart.length+'</b>','cartBtn')}</div></div>`;
+    ${link('cart',icon('cart')+' Cart '+(state.recovery.slot&&!state.cart.length?'<b class="parkedBadge">Parked</b>':'<b>'+state.cart.length+'</b>'),'cartBtn')}</div></div>`;
   $('footer').innerHTML=`<div class="wrap foot"><span>© ${esc(BRAND.name)} · ${esc(BRAND.headline)}</span><span>Demo only · Fictional listings and votes · USD · No charges</span></div>`;
   document.documentElement.style.setProperty('--accent',BRAND.accent);
   document.title=`${({market:'Discover',partners:'Affiliates',seller:'Seller lab',orders:'Orders',cart:'Cart',checkout:'Checkout',reward:'Earn an upgrade',offer:'Optional upgrade',receipt:'Receipt'})[view]||product(current)?.name||'Preview'} · ${BRAND.name}`;
@@ -184,7 +188,37 @@ const names=['Alex','Sam','Jo','Rae','Kim'];
 function payment(){
   return `<fieldset><legend>Simulated payment</legend><div class="methods">${E.methods.map(m=>`<label><input type="radio" name="provider" value="${m}" ${method===m?'checked':''}>${m}</label>`).join('')}</div></fieldset>`;
 }
+function rememberBilling(){
+  if(state.recovery.active){
+    state.recovery.active={monthly,first:coupon==='FIRST20'};
+    save();
+  }
+}
+function parkedCart(){
+  const slot=state.recovery.slot;
+  if(!slot) return '';
+  const blocked=state.cart.length||via||source!=='market';
+  return `<section class="box parkedCart" aria-label="Parked cart">
+    <div class="eyebrow">Saved in this browser · Demo</div><h2>Parked cart</h2>
+    <p>${esc(slot.items.map(id=>product(id)?.name||'Unavailable').join(' · '))}</p>
+    <p class="tiny">${slot.monthly?'Monthly plan selected for Cutroom. ':''}${slot.first?'FIRST20 will be rechecked. ':''}Prices aren’t locked. Review the current total before you decide.</p>
+    ${blocked?'<small>Finish the active cart or linked visit first. Your parked items will stay here.</small>':btn('resume-cart','Resume checkout '+icon('right'),'primary')}
+    ${btn('forget-cart','Clear parked cart','text')}
+    </section>`;
+}
+function recoveryPanel(){
+  const r=state.recovery;
+  return `<section class="box" aria-label="Cart recovery">
+    <div class="eyebrow">Cart recovery · Local demo</div>
+    <h2>Did saved carts turn into orders?</h2>
+    ${!r.parked?'<p>No carts parked yet. Open a marketplace checkout and choose “Park this cart”.</p>':
+    `<div class="recoverySteps">${[['Parked',r.parked],['Resumed',r.resumed],['Converted',r.converted]].map(([label,n])=>`<div><b>${n}</b> ${label}</div>`).join('')}</div>
+    <p class="tiny">Each explicit save starts a new attempt. Converted means a resumed basket reached a test purchase without changing its items or source. Refunds don’t erase that step.</p>`}
+    <small>Counts since reset, not unique buyers or inferred abandonment. No messages sent.</small>
+    </section>`;
+}
 function cart(confirm){
+  if(!state.cart.length&&state.recovery.slot) return '<div class="narrow">'+parkedCart()+link('market','Continue browsing','btn light')+'</div>';
   if(!state.cart.length) return empty('Your cart is empty','Pick a launch, or try a complete demo with Cutroom.',btn('demo','Try checkout')+link('market','Discover products','btn light'));
   const items=state.cart.map(product);
   const plan=items.find(p=>p.plan);
@@ -205,13 +239,18 @@ function cart(confirm){
       ${q.reason?`<p class="notice" role="status">${esc(q.reason)} · clear or try FIRST20.</p>`:q.discount?`<p class="tiny" role="status">FIRST20 applied · 20% off ${monthly?'the first month only':'Cutroom'}.</p>`:''}${coupon?btn('clear-coupon','Remove coupon','text'):''}
       ${launchTimer(plan.id)}`:''}
     ${attribution(target.id)}
+    ${parkedCart()}
   </section>
   <aside class="box"><h2>Order summary</h2><div class="line"><span class="grow">Digital licenses</span>${items.length}</div>
     ${q.discount?`<div class="line"><span class="grow">Subtotal</span>${cash(q.subtotal)}</div><div class="line"><span class="grow">FIRST20</span>−${cash(q.discount)}</div>`:''}
     <hr><div class="line"><strong class="grow">${monthly?'Due today':'Total'} · USD</strong><h2>${total}</h2></div>
     ${monthly&&plan?`<p class="notice">${cash(plan.plan.cents)} per subsequent month, until canceled. No coupon or affiliate credit on renewals. The optional studio pack is a separate one-time add-on.</p>`:''}
     ${confirm?btn('pay',`Simulate ${total} purchase `+icon('right'),'primary full',key,q.reason?'disabled':''):link('checkout','Checkout '+icon('right'),'btn primary full')}
+    ${state.recovery.active?'<p class="notice">Resumed cart · Review billing, coupon and today’s price.</p>':''}
     <small>No card needed. No charge or delivery. The optional upgrade comes after this purchase.</small>
+    ${state.recovery.slot?'':via||source!=='market'||!state.recovery.eligible?
+      '<p class="tiny">Parking is available only on new, unlinked marketplace carts. Use the original link for referred purchases.</p>':
+      `<hr>${btn('park-cart','Park this cart','light full','',q.reason?'disabled':'')}<small>Move items to Cart for later in this browser. Billing and applied coupon are rechecked. No buyer or payment details saved with the cart.</small>`}
   </aside></div>`;
 }
 const orderTitle=o=>`<span class="ok">${icon('check',16)} Purchase complete · Demo</span><p>${esc(o.buyer)} · Order #${o.id.slice(0,6)} · ${cash(o.payment.cents)} via ${o.payment.provider}</p>`;
@@ -347,6 +386,7 @@ function seller(){
     <p>All sellers and buyers are simulated in this browser. No payments, emails or real submissions.</p>
     <div class="stats">${[['Orders',live.length],['Test sales',cash(state.orders.reduce((n,o)=>n+(o.refunded?0:o.payment.cents+(o.upgrade?.cents||0))+(o.subscription?.renewals||[]).reduce((m,r)=>m+r.cents,0),0))],['Partner orders',live.filter(o=>o.source==='partner').length],['Qualified referrals',CATALOG.flatMap(x=>E.leadRows(state,x.id)).filter(x=>x.status==='qualified').length]].map(([l,v])=>`<div class="box"><small>${l}</small><h2>${v}</h2></div>`).join('')}</div>
     ${campaign(p)}
+    ${recoveryPanel()}
     <div class="sellerGrid">
     <section class="box"><h2>Sell anywhere</h2>
     <label class="field">Demo product<select id="sku">${CATALOG.map(x=>`<option value="${x.id}" ${x.id===selected?'selected':''}>${x.name}</option>`).join('')}</select></label>
@@ -392,6 +432,7 @@ function render(top=false){
   if(top){$('content').focus({preventScroll:true});window.scrollTo(0,0);}
 }
 function begin(id,origin='market'){
+  E.resetRecovery(state,origin==='market');
   state.cart=[id];buyer='Alex';via='';key=E.id();source=origin;monthly=false;coupon='';
   save();go('checkout');
 }
@@ -403,6 +444,7 @@ function route(){
   if(view==='buy'&&product(current)){begin(current,'direct');return;}
   const token=new URLSearchParams(params).get('via');
   if(view==='p'&&product(current)&&token){
+    E.resetRecovery(state);
     via=token;source='market';demoVisitor=pending;
     buyer=pending||'Alex';pending='';
     E.visit(state,via,current,demoVisitor);
@@ -449,14 +491,30 @@ document.addEventListener('click',async e=>{
       case 'launch-clear':delete state.launches.cutroom;toast('Cutoff removed · coupon active');break;
       case 'renew':E.renew(state,v,o.subscription.nextAt);toast('Simulated a full-price monthly renewal');break;
       case 'cancel-plan':E.cancel(state,v);toast('Demo subscription canceled');break;
-      case 'clear-coupon':coupon='';break;
+      case 'clear-coupon':coupon='';rememberBilling();break;
       case 'revisit':
         E.visit(state,via,current,demoVisitor);toast('Repeat visit recorded · no extra points');break;
+      case 'park-cart':
+        E.park(state,CATALOG,{monthly,coupon,via,source});
+        monthly=false;coupon='';buyer='Alex';method='Stripe';key=E.id();
+        save();go('cart');return;
+      case 'resume-cart':{
+        const options=E.resume(state,CATALOG,{via,source});
+        monthly=options.monthly;coupon=options.coupon;buyer='Alex';method='Stripe';key=E.id();
+        save();go('checkout');return;
+      }
+      case 'forget-cart':
+        if(b.dataset.confirm!=='yes'){b.dataset.confirm='yes';b.textContent='Confirm clear parked cart';return;}
+        delete state.recovery.slot;toast('Parked cart cleared');break;
       case 'add':
       case 'buy':
-        if(!state.cart.includes(v)) state.cart.push(v);
+        if(!state.cart.includes(v)){
+          E.resetRecovery(state,!via&&source==='market'&&(!state.cart.length||!!state.recovery.eligible));
+          state.cart.push(v);
+        }
         save();go(action==='buy'?'checkout':'cart');return;
       case 'remove':
+        E.resetRecovery(state,!!state.recovery.eligible);
         state.cart=state.cart.filter(id=>id!==v);
         if(state.links.some(l=>l.code===via&&l.product===v)) via='';
         if(product(v)?.plan){monthly=false;coupon='';}
@@ -467,6 +525,7 @@ document.addEventListener('click',async e=>{
       case 'pay':{
         if(v!==key||!state.cart.length) return;
         const result=E.checkout(state,CATALOG,{key,buyer,items:state.cart,provider:method,via,source,monthly,coupon});
+        E.resetRecovery(state);
         key=E.id();buyer='Alex';via='';source='market';state.cart=[];monthly=false;coupon='';
         save();go((result.source==='reward'?'receipt/':'offer/')+result.id);return;
       }
@@ -519,7 +578,7 @@ document.addEventListener('change',e=>{
   if(t.id==='buyer') buyer=t.value;
   if(t.name==='provider') method=t.value;
   if(t.id==='sku'||t.id==='campaignSku'){selected=t.value;report='generated';render();}
-  if(t.name==='billing'){monthly=t.value==='month';render();document.querySelector('[name=billing]:checked')?.focus();}
+  if(t.name==='billing'){monthly=t.value==='month';rememberBilling();render();document.querySelector('[name=billing]:checked')?.focus();}
   if(t.id==='referralMode'){
     state.referralModes[selected]=t.value;
     E.campaignEvent(state,selected,'Referral mode updated',t.value==='hybrid'?'Hybrid demo for new links':'Verified email only for new links');
@@ -531,7 +590,7 @@ document.addEventListener('submit',e=>{
   if(e.target.id==='couponForm'){
     e.preventDefault();
     coupon=String(new FormData(e.target).get('coupon')||'').trim().toUpperCase();
-    render();$('couponForm').querySelector('input')?.focus();
+    rememberBilling();render();$('couponForm').querySelector('input')?.focus();
     return;
   }
   if(e.target.id==='launchForm'){
