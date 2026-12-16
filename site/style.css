@@ -290,3 +290,18 @@ progress{height:13px;width:100%}
 .affiliateInvite summary:hover{color:var(--signal)}
 
 .referralOffer p{margin:4px 0 6px}
+
+.feeForm{display:flex;flex-wrap:wrap;align-items:end;gap:9px;margin:12px 0}
+.feeForm .field{margin:0;min-width:155px;flex:1}
+.feeTotals{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px}
+.feeTotals dl,.feeRow dl{display:grid;grid-template-columns:1fr auto;gap:4px 8px;margin:9px 0 2px}
+.feeTotals dd,.feeRow dd{margin:0;text-align:right;font-variant-numeric:tabular-nums}
+.feeRow{border-bottom:1px solid var(--line);margin-top:10px;padding:10px 0}
+.feeRow summary{cursor:pointer;padding:6px 0}
+.feeRow summary span{display:inline-block;padding-right:10px;vertical-align:middle}
+.feeRow summary>b{float:right}
+.feeRow dl{border:1px solid var(--line);border-radius:10px;padding:12px}
+@media(max-width:600px){
+ .feeRow summary>b{float:none;display:block;margin:4px 0 0 16px}
+ .feeTotals{gap:6px}.feeTotals .notice{padding:9px;font-size:12px}
+}

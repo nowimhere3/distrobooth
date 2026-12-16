@@ -278,13 +278,15 @@ function receipt(o){
   const p=product(o.items[0]);
   const sponsor=state.links.find(l=>l.code===o.via)?.order;
   const valid=o.via&&!o.reason&&o.source==='reward'&&E.live(state,sponsor);
+  const original=o.payment.cents+(o.upgrade?.cents||0),net=E.orderNet(state,o);
   const next=E.progress(state,o).code?'reward':'offer';
   return `<div class="narrow">${before('orders','All orders')}<div class="box"><h1>Receipt</h1>
     ${o.refunded?'<p>Refunded · demo only</p>':orderTitle(o)}
     ${o.items.map(id=>productLine(product(id),o.subscription?.product===id)).join('')}
     ${o.pricing?.discount?`<div class="line"><span class="grow">${o.pricing.code}${o.subscription?' · first month only':''}</span><b>−${cash(o.pricing.discount)}</b></div>`:''}
     ${o.upgrade?`<div class="line"><span class="grow">${p.upgrade}</span><b>${cash(o.upgrade.cents)}</b></div>`:''}
-    <hr><div class="line"><b class="grow">Total · USD</b><h2>${cash(o.refunded?0:o.payment.cents+(o.upgrade?.cents||0))}</h2></div>
+    ${net<original?`<div class="line"><span class="grow">Returned to buyer · initial payment and add-on</span><b>${cash(original-net)}</b></div>`:''}
+    <hr><div class="line"><b class="grow">${net<original?'Net paid':'Total'} · USD</b><h2>${cash(net)}</h2></div>
     <p class="notice">${o.refunded?'Reversed. This order no longer earns referral credit.':o.reason?esc(o.reason)+' · no referral credit.':valid?'Archived purchase attribution · not counted as a verified email signup.':'Source: '+esc(o.source)+' · simulated order only.'}</p>
     ${sponsor&&E.live(state,sponsor)?link('reward/'+sponsor,'View referrer progress '+icon('right'),'btn dark full'):''}
     ${!o.upgrade&&!o.refunded?link(next+'/'+o.id,'View optional upgrade','btn light full'):''}
@@ -294,7 +296,7 @@ function orders(seller=false) {
   return state.orders.length?state.orders.map(o=>`<div class="orderLine">
   <div class="grow">${link('receipt/'+o.id,'#'+o.id.slice(0,6)+' · '+product(o.items[0]).name+(o.items.length>1?' + '+(o.items.length-1):''),'bold')}
   <small>${esc(o.buyer)} · ${esc(o.source)}${o.via?' / '+esc(o.via.slice(0,6)):''}${o.reason?' · '+esc(o.reason):''}${o.review?' · Reward review':''}</small></div>
-  <strong>${o.refunded?'Reversed':cash(o.payment.cents+(o.upgrade?.cents||0))}</strong>
+  <strong>${o.refunded?'Reversed':cash(E.orderNet(state,o))}</strong>
   ${seller&&!o.refunded?btn('refund','Refund','text',o.id):link('receipt/'+o.id,'View →','text')}</div>`).join(''):empty('No orders yet','Run a test checkout to see orders here.',btn('demo','Try checkout'));
 }
 function campaign(p){
@@ -340,12 +342,48 @@ function launchForm(){
     ${cutoff?btn('launch-clear','Remove cutoff (coupon active)','text'):''}
     </section>`;
 }
+const feeKinds={checkout:'Initial checkout',upgrade:'Post-purchase upgrade',renewal:'Renewal'};
+const rate=bps=>(bps/100).toFixed(2);
+function feeLedgerPanel(){
+  const {rows,totals:t,unmatched,discrepancies}=E.feeLedger(state);
+  return `<section class="box feeLedger" aria-labelledby="fee-title">
+    <div class="line wrapline"><div class="grow"><div class="eyebrow">Sandbox accounting · USD</div><h2 id="fee-title">Platform fee ledger</h2></div>
+       <small>${rows.length} test ${rows.length===1?'capture':'captures'}</small></div>
+    <p>This is the simulated marketplace fee charged to the seller, not an extra buyer charge. It excludes taxes, processor fees, affiliate commissions and payouts.</p>
+    <form id="setFeeRate" class="feeForm">
+      <label class="field">Test rate for new captures · %<input name="rate" value="${rate(state.feeRate)}" inputmode="decimal" autocomplete="off" required maxlength="5"></label>
+      <button class="btn light">Save test rate</button>
+    </form>
+    <div class="feeTotals"><div class="notice"><b>Buyer payments</b>
+      <dl><dt>Captured</dt><dd>${cash(t.cents)}</dd><dt>Returned</dt><dd>${cash(t.returned)}</dd><dt>Net</dt><dd>${cash(t.net)}</dd></dl></div>
+      <div class="notice"><b>Platform fees</b>
+      <dl><dt>Captured</dt><dd>${cash(t.feeCents)}</dd><dt>Returned</dt><dd>${cash(t.feeReturned)}</dd><dt>Net</dt><dd>${cash(t.feeNet)}</dd></dl></div></div>
+    <p class="notice"><b>${discrepancies?`${discrepancies} ledger discrepancies`:'Tracked captures reconcile'}</b> · ${cash(t.net)} net buyer payments = ${cash(t.feeNet)} net platform fees + ${cash(t.sellerNet)} seller balance before other costs.
+    ${unmatched?`<br><small>${unmatched} older untracked ${unmatched===1?'charge is':'charges are'} excluded. No fee was backfilled.</small>`:''}</p>
+    <p class="tiny">A full order refund returns the remaining initial charge and optional upgrade, not separate renewals. Partial test refunds leave a positive balance. For a purchase that earned affiliate commissions, use the full order refund to reverse both tiers.</p>
+    ${rows.length?rows.map(r=>{
+      const o=state.orders.find(x=>x.id===r.orderId);
+      const eligible=o&&!o.refunded&&r.net>1&&!(r.kind==='checkout'&&o.commissions.length);
+      return `<details class="feeRow"><summary><span><strong>${feeKinds[r.kind]}</strong><small>${esc(shortDate(r.at))} · ${esc(r.provider)} · #${esc(r.id.slice(0,6))}</small></span>
+        <b>${cash(r.cents)} · ${cash(r.feeNet)} net fee</b></summary>
+        <dl><dt>Rate at capture</dt><dd>${rate(r.rateBps)}%</dd><dt>Gross captured</dt><dd>${cash(r.cents)}</dd>
+          <dt>Buyer returned</dt><dd>${cash(r.returned)}</dd><dt>Fee captured</dt><dd>${cash(r.feeCents)}</dd>
+          <dt>Fee returned</dt><dd>${cash(r.feeReturned)}</dd><dt>Seller before other costs</dt><dd>${cash(r.sellerNet)}</dd></dl>
+        ${r.returns.map(x=>`<small>${esc(shortDate(x.at))} · Buyer refund ${cash(x.cents)} · Fee returned ${cash(x.feeCents)}</small>`).join('')}
+        ${o?link('receipt/'+o.id,'Open order receipt','btn text'):''}
+        ${eligible?`<form class="partialFeeRefund feeForm" data-capture="${esc(r.id)}" data-key="${E.id()}">
+          <label class="field">Partial refund · USD<input name="amount" inputmode="decimal" maxlength="12" required placeholder="1.00"></label>
+          <button class="btn light">Simulate partial refund</button></form>`:''}
+      </details>`;
+    }).join(''):'<p class="tiny">No tracked captures yet. Try a demo checkout to create one.</p>'}
+  </section>`;
+}
 function seller(){
   const p=product(selected),live=state.orders.filter(o=>!o.refunded);
 
   return `<div class="line wrapline"><h1 class="grow">Seller lab</h1>${btn('demo','Try checkout '+icon('right'))}</div>
     <p>All sellers and buyers are simulated in this browser. No payments, emails or real submissions.</p>
-    <div class="stats">${[['Orders',live.length],['Test sales',cash(state.orders.reduce((n,o)=>n+(o.refunded?0:o.payment.cents+(o.upgrade?.cents||0))+(o.subscription?.renewals||[]).reduce((m,r)=>m+r.cents,0),0))],['Partner orders',live.filter(o=>o.source==='partner').length],['Qualified referrals',CATALOG.flatMap(x=>E.leadRows(state,x.id)).filter(x=>x.status==='qualified').length]].map(([l,v])=>`<div class="box"><small>${l}</small><h2>${v}</h2></div>`).join('')}</div>
+    <div class="stats">${[['Orders',live.length],['Net test sales',cash(state.orders.reduce((n,o)=>n+E.orderNet(state,o,{renewals:true}),0))],['Partner orders',live.filter(o=>o.source==='partner').length],['Qualified referrals',CATALOG.flatMap(x=>E.leadRows(state,x.id)).filter(x=>x.status==='qualified').length]].map(([l,v])=>`<div class="box"><small>${l}</small><h2>${v}</h2></div>`).join('')}</div>
     ${campaign(p)}
     <div class="sellerGrid">
     <section class="box"><h2>Sell anywhere</h2>
@@ -362,6 +400,7 @@ function seller(){
     ${state.drafts.map(d=>`<div class="notice"><b>${esc(d.name)} · $${esc(d.price)}</b><br>${esc(d.line)}<br>Pending review · local only</div>`).join('')}</section></div>
     ${launchForm()}
     <section class="box"><h2>Order ledger</h2><small>Refunding the original buyer order deactivates its reward link. Affiliate commission reversals appear below.</small>${orders(true)}</section>
+    ${feeLedgerPanel()}
     ${commissionLog()}
     <section class="box"><h2>Event log</h2>${state.events.slice(0,60).map(e=>`<div class="event"><small>${new Date(e.time).toLocaleTimeString()}</small><b>${esc(e.event)}</b><span>${esc(e.detail)}</span></div>`).join('')||'<p>No activity yet.</p>'}</section>
     ${btn('reset','Reset local demo','text')}`;
@@ -528,6 +567,26 @@ document.addEventListener('change',e=>{
 
 });
 document.addEventListener('submit',e=>{
+  if(e.target.id==='setFeeRate'||e.target.classList.contains('partialFeeRefund')){
+    e.preventDefault();
+    const data=new FormData(e.target), changing=e.target.id==='setFeeRate';
+    const m=String(data.get(changing?'rate':'amount')||'').trim().match(/^([0-9]{1,9})(?:\.([0-9]{1,2}))?$/);
+    const cents=m?Number(m[1])*100+Number((m[2]||'').padEnd(2,'0')):NaN;
+    try{
+      if(changing){E.setFeeRate(state,cents);toast('Test rate saved · next capture only');}
+      else{
+        E.partialRefund(state,e.target.dataset.capture,{key:e.target.dataset.key,cents});
+        toast('Demo refund recorded · fee returned proportionally');
+      }
+      const captureId=e.target.dataset.capture;
+      save();render();
+      if(captureId){
+        const closeTo=document.querySelector(`[data-capture="${captureId}"]`)?.closest('details');
+        if(closeTo) closeTo.open=true;
+      }
+    }catch(error){toast(error.message);}
+    return;
+  }
   if(e.target.id==='couponForm'){
     e.preventDefault();
     coupon=String(new FormData(e.target).get('coupon')||'').trim().toUpperCase();

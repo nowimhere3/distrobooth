@@ -2,7 +2,7 @@
 const Commerce = (() => {
   const id = () => Array.from(crypto.getRandomValues(new Uint8Array(8)),
     byte => byte.toString(16).padStart(2,'0')).join('');
-  const fresh = () => ({leads:[], campaignEvents:[], referralModes:{}, demoVisits:[], launches:{}, partners:[], votes:[],saved:[], orders:[], links:[], events:[], cart:[], drafts:[]});
+  const fresh = () => ({feeRate:500,feeCaptures:[],feeReturns:[],leads:[], campaignEvents:[], referralModes:{}, demoVisits:[], launches:{}, partners:[], votes:[],saved:[], orders:[], links:[], events:[], cart:[], drafts:[]});
   const hydrate = data => ({...fresh(), ...(data||{})});
   const methods = ['Stripe', 'PayPal'];
   const gateways = Object.fromEntries(methods.map(name => [name, {
@@ -107,6 +107,96 @@ const Commerce = (() => {
         reason:o.reason||(o.refunded?'Order refunded':!link(s,o.via,product)?'Earning order reversed':null)})),
     ].sort((a,b)=>b.at-a.at);
   }
+  // Rounded half up, in whole cents. BigInt keeps the intermediate product exact.
+  const scale=(amount,n,d)=>Number((BigInt(amount)*BigInt(n)*2n+BigInt(d))/(2n*BigInt(d)));
+  function setFeeRate(s,bps){
+    if(!Number.isSafeInteger(bps)||bps<0||bps>2500) throw Error('Use a rate from 0.00% to 25.00%');
+    s.feeRate=bps;
+    note(s,'Demo platform fee rate changed',(bps/100).toFixed(2)+'% · future captures only');
+  }
+  function recordCapture(s,order,payment,kind,at=Date.now()){
+    const old=s.feeCaptures.find(x=>x.id===payment.transaction);
+    if(old) return old;
+    const row={id:payment.transaction,orderId:order.id,kind,provider:payment.provider,
+      currency:'USD',cents:payment.cents,rateBps:s.feeRate,feeCents:scale(payment.cents,s.feeRate,10000),at};
+    s.feeCaptures.unshift(row);
+    payment.platformFeeTracked=true;
+    return row;
+  }
+  function captureBalance(s,capture) {
+    const returns=s.feeReturns.filter(x=>x.captureId===capture.id);
+    const returned=returns.reduce((n,x)=>n+x.cents,0);
+    const feeReturned=returns.reduce((n,x)=>n+x.feeCents,0);
+    return {...capture,returns,returned,feeReturned,
+      net:capture.cents-returned,feeNet:capture.feeCents-feeReturned,
+      sellerNet:capture.cents-returned-capture.feeCents+feeReturned};
+  }
+  function recordReturn(s,capture,{key,cents,now}){
+    const old=s.feeReturns.find(x=>x.id===key);
+    if(old){
+      if(old.captureId!==capture.id||old.cents!==cents) throw Error('Refund key was reused with different details');
+      return old;
+    }
+    const d=captureBalance(s,capture);
+    if(!Number.isSafeInteger(cents)||cents<=0||cents>d.net) throw Error('Refund exceeds the remaining captured amount');
+    const total=d.returned+cents;
+    // Recompute the amount due across all refunds, not each partial in isolation.
+    const feeCents=scale(capture.feeCents,total,capture.cents)-d.feeReturned;
+    const row={id:key,captureId:capture.id,cents,feeCents,at:now};
+    s.feeReturns.unshift(row);
+    note(s,'Demo payment refund',capture.id.slice(0,6)+' · '+(cents/100).toFixed(2)+' USD');
+    return row;
+  }
+  function partialRefund(s,captureId,{key,cents,now=Date.now()}){
+    const capture=s.feeCaptures.find(x=>x.id===captureId);
+    if(!capture||typeof key!=='string'||!key||key.startsWith('full:')) throw Error('Invalid refund request');
+    const old=s.feeReturns.find(x=>x.id===key);
+    if(old) return recordReturn(s,capture,{key,cents,now});
+    const o=s.orders.find(x=>x.id===capture.orderId);
+    if(!o||o.refunded) throw Error('No active original order');
+    if(capture.kind==='checkout'&&o.commissions.length) throw Error('Use full order refund to reverse affiliate commission');
+    if(cents>=captureBalance(s,capture).net) throw Error(capture.kind==='renewal'?
+      'Full renewal refunds are not modeled; partial refunds must leave a positive balance':
+      'Partial refund must leave a positive balance; use the full order refund instead');
+    return recordReturn(s,capture,{key,cents,now});
+  }
+  function refundCharge(s,payment,now){
+    const capture=s.feeCaptures.find(x=>x.id===payment?.transaction);
+    if(!capture) return;
+    const remaining=captureBalance(s,capture).net;
+    if(remaining>0) recordReturn(s,capture,{key:'full:'+capture.id,cents:remaining,now});
+  }
+  function orderCharges(o){
+    return [{payment:o.payment,kind:'checkout'},...(o.upgrade?[{payment:o.upgrade,kind:'upgrade'}]:[]),
+      ...(o.subscription?.renewals||[]).map(payment=>({payment,kind:'renewal'}))];
+  }
+  function orderNet(s,o,{renewals=false}={}){
+    return orderCharges(o).filter(x=>renewals||x.kind!=='renewal').reduce((sum,x)=>{
+      const capture=s.feeCaptures.find(c=>c.id===x.payment.transaction);
+      return sum+(capture?captureBalance(s,capture).net:o.refunded&&x.kind!=='renewal'?0:x.payment.cents);
+    },0);
+  }
+  function feeLedger(s){
+    const rows=s.feeCaptures.map(c=>captureBalance(s,c));
+    const expected=s.orders.flatMap(o=>orderCharges(o).map(x=>({...x,orderId:o.id,refunded:!!o.refunded&&x.kind!=='renewal'})));
+    const totals={cents:0,returned:0,feeCents:0,feeReturned:0,feeNet:0,net:0,sellerNet:0};
+    const missing=expected.filter(x=>!s.feeCaptures.some(c=>c.id===x.payment.transaction));
+    const unmatched=missing.filter(x=>!x.payment.platformFeeTracked).length;
+    let discrepancies=missing.length-unmatched;
+    for(const c of rows){
+      for(const k of Object.keys(totals)) totals[k]+=c[k];
+      const e=expected.find(x=>x.payment.transaction===c.id);
+      if(!e||e.orderId!==c.orderId||e.kind!==c.kind||e.payment.provider!==c.provider||
+        e.payment.cents!==c.cents||c.net<0||c.feeNet<0||c.sellerNet<0||
+        c.feeCents!==scale(c.cents,c.rateBps,10000)||
+        c.feeReturned!==(c.cents?scale(c.feeCents,c.returned,c.cents):0)||
+        e.refunded&&c.net!==0) discrepancies++;
+    }
+    discrepancies+=s.feeReturns.filter(x=>!s.feeCaptures.some(c=>c.id===x.captureId)).length;
+    discrepancies+=rows.length-new Set(rows.map(x=>x.id)).size;
+    discrepancies+=s.feeReturns.length-new Set(s.feeReturns.map(x=>x.id)).size;
+    return {rows,totals,unmatched,discrepancies};
+  }
   function quote(s,products,{monthly=false,coupon='',now=Date.now()}={}){
     const item=products.find(p=>p.plan),code=coupon.trim().toUpperCase();
     const installment=monthly?item?.plan?.cents||0:0;
@@ -140,8 +230,10 @@ const Commerce = (() => {
     if(!sub || sub.cancelledAt) throw Error('Subscription not active');
     if(!Number.isFinite(now)|| now<sub.nextAt) throw Error('Billing date not reached');
     const capture=gateways[o.payment.provider].capture(sub.cents);
-    sub.renewals.unshift({...capture,at:sub.nextAt});
-    sub.nextAt=nextMonth(sub.nextAt,new Date(o.at).getUTCDate());
+    const billingAt=sub.nextAt;
+    recordCapture(s,o,capture,'renewal',billingAt);
+    sub.renewals.unshift({...capture,at:billingAt});
+    sub.nextAt=nextMonth(billingAt,new Date(o.at).getUTCDate());
     note(s,'Subscription renewal simulated',orderId.slice(0,6)+' · no coupon or referral credit on renewals');
     return capture;
   }
@@ -181,6 +273,7 @@ const Commerce = (() => {
       via:l?.code,reason:why,at:now};
     if(pricing.plan) order.subscription={product:pricing.plan,nextAt:nextMonth(now),cents:pricing.installment,renewals:[]};
     s.orders.unshift(order);
+    recordCapture(s,order,payment,'checkout',now);
     note(s,'Order captured',order.id.slice(0,6)+' · '+buyer+' · '+(why||order.source));
     for(const c of commissions) note(s,'T'+c.tier+' commission simulated',c.alias+' · '+order.id.slice(0,6)+' · $'+(c.cents/100).toFixed(2));
     return order;
@@ -208,6 +301,7 @@ const Commerce = (() => {
     if(o.upgrade) return o.upgrade;
     const {price}=progress(s,o);
     o.upgrade={...gateways[provider].capture(price),rewardBasis:'verified_email'};
+    recordCapture(s,o,o.upgrade,'upgrade');
     note(s,price?'Upgrade purchased':'Upgrade unlocked',o.id.slice(0,6)+' · '+(price/100).toFixed(2));
     return o.upgrade;
   }
@@ -215,6 +309,9 @@ const Commerce = (() => {
     const o=live(s,orderId);
     if(!o) return;
     if(o.subscription) cancel(s,orderId);
+    const now=Date.now();
+    refundCharge(s,o.payment,now);
+    refundCharge(s,o.upgrade,now);
     o.refunded=true;
     for(const l of s.links.filter(l=>l.order===orderId)) campaignEvent(s,l.product,'Link revoked','Earning order refunded',l.code);
     for(const c of o.commissions) note(s,'T'+c.tier+' commission reversed',c.alias+' · '+orderId.slice(0,6));
@@ -231,6 +328,6 @@ const Commerce = (() => {
       }
     }
   }
-  return {id,fresh,hydrate,quote,cancel,renew,isEmailReward,mode,signup,verify,leadRows,campaignEvent,methods,aliases,enroll,rates,goal,live,link,addLink,visit,checkout,progress,upgrade,refund,note};
+  return {id,fresh,hydrate,quote,setFeeRate,partialRefund,feeLedger,orderNet,cancel,renew,isEmailReward,mode,signup,verify,leadRows,campaignEvent,methods,aliases,enroll,rates,goal,live,link,addLink,visit,checkout,progress,upgrade,refund,note};
 })();
 if(typeof module!=='undefined') module.exports=Commerce;
