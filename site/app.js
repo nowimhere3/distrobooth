@@ -88,12 +88,18 @@ function cover(){
 const voteCount=p=>p.votes+Number(state.votes.includes(p.id));
 const vote=p=>btn('vote',icon('up',16)+'<span>'+voteCount(p)+'</span>','vote',p.id,`aria-label="Upvote ${p.name}" aria-pressed="${state.votes.includes(p.id)}"`);
 const bookmark=p=>btn('save',icon('save',19,state.saved.includes(p.id)),'iconBtn',p.id,`aria-label="Save ${p.name}" aria-pressed="${state.saved.includes(p.id)}"`);
+function terms(rule,hybrid){
+  const first=hybrid?`${rule.threshold*10} points plus at least one verified signup`:
+    `${rule.threshold} verified email signup${rule.threshold===1?'':'s'}`;
+  return `${first} → ${rule.percent}% off. ${rule.free} verified signups → free.`;
+}
 function market(){
+  const sample=terms(E.ladder(state,'sprout'),E.mode(state,'sprout')==='hybrid');
   const f=CATALOG[0];
   return `<section class="viralHero">
     <div class="viralIntro"><div class="eyebrow">${icon('gift',18)} The Viral Upsell</div>
     <h1>Give customers a reason to share.</h1>
-    <p>After checkout, customers can refer people they know. Their friends sign up and verify their email, with no purchase required. Five verified signups unlock 50% off the upgrade. Ten make it free.</p>
+    <p>After checkout, customers can refer people they know. Their friends sign up and verify their email, with no purchase required. Sellers choose the discount and how many signups unlock a free upgrade.</p>
     <div class="actions">${btn('preview-viral','Try the Viral Upsell '+icon('right'),'primary','sprout')}
     ${btn('report-for','See seller tracking','light','sprout')}</div>
     <small>Sandbox preview · Starts from a sample completed order.</small></div>
@@ -102,7 +108,7 @@ function market(){
       <div><i>01</i><span><b>Purchase complete</b><small>No change to the original sale</small></span>${icon('check',17)}</div>
       <div><i>02</i><span><b>Refer for a discount</b><small>One referral link, shared personally</small></span>${icon('link',16)}</div>
       <div><i>03</i><span><b>Friends verify their email</b><small>No purchase required · duplicate signups blocked</small></span>${icon('shop',17)}</div>
-      <div class="unlock"><i>04</i><span><b>5 verified signups: 50% off. 10: free.</b><small>A one-time upgrade, not a subscription discount</small></span>${icon('gift',17)}</div>
+      <div class="unlock"><i>04</i><span><b>${sample}</b><small>A one-time upgrade, not a subscription discount</small></span>${icon('gift',17)}</div>
     </div></section>
     <section class="hero featuredLaunch"><div class="intro"><div class="eyebrow"><span class="spark">✦</span> Launch of the day</div>
     <h1>${badge(f)}${f.name}</h1><p>${f.line}</p>
@@ -222,7 +228,7 @@ function offer(o){
   <p class="lead">${p.perks}</p>
   <div class="line"><h2 class="grow">${cash(E.goal.price)} USD</h2><small>One-time add-on</small></div>
   <div class="milestones referralOffer"><b>Let referrals pay for your add-on.</b>
-  <p>${E.progress(state,o).hybrid?'50 points and at least one verified email signup = 50% off. 10 verified signups = free.':'5 verified email signups = 50% off. 10 = free.'} Your friends don't need to buy anything.</p>
+  <p>${terms(E.progress(state,o).rule,E.progress(state,o).hybrid)} Your friends don't need to buy anything.</p>
   ${link('reward/'+o.id,'Refer for a discount '+icon('right'),'btn primary full')}
   ${E.progress(state,o).hybrid?'<small>This demo also adds capped points for identified visitors. Email verification remains required.</small>':''}</div>
   ${payment()}${btn('upgrade','Buy add-on · $20 (simulated)','light full',o.id)}
@@ -234,10 +240,10 @@ function linkBox(url, label){
     <small>Test in this browser. Nothing is sent automatically. Another device cannot verify local demo tokens.</small>`;
 }
 function reward(o){
-  const p=product(o.items[0]),{code,count,price,legacy,archived,hybrid,points,visitPoints}=E.progress(state,o);
+  const p=product(o.items[0]),{code,count,price,legacy,archived,hybrid,points,visitPoints,rule,next:threshold}=E.progress(state,o);
   const unit=count===1?'signup':'signups';
   const url='p/'+p.id+'?via='+code;
-  const threshold=count<5?5:10;
+  const deal=rule.percent+'% off';
   return `<div class="narrow">${orderTitle(o)}
     <div class="box offer">
       <div class="eyebrow">${icon('gift',18)} Viral upsell · ${hybrid?'Hybrid demo':'Optional'}</div>
@@ -245,19 +251,19 @@ function reward(o){
       <p>${p.perks} Your original order is complete either way. The reward is for this one-time add-on only${o.subscription?', not your subscription':''}.</p>
       <div class="milestones">
         <div class="line"><strong class="grow">${count} verified email ${unit}</strong><b>${price===0?'Free':cash(price)} now</b></div>
-        <progress max="10" value="${Math.min(10,count)}" aria-label="Verified email signups"></progress>
-        <div class="line"><small class="grow">0 · $20</small><small>${hybrid?'50 pts':'5 emails'} · Half price</small><small class="grow right">10 emails · Free</small></div>
+        <progress max="${rule.free}" value="${Math.min(rule.free,count)}" aria-label="Verified email signups"></progress>
+        <div class="line"><small class="grow">0 · $20</small><small>${hybrid?rule.threshold*10+' pts':rule.threshold+(rule.threshold===1?' email':' emails')} · ${deal}</small><small class="grow right">${rule.free} emails · Free</small></div>
       </div>
       ${hybrid?`<p class="notice"><b>${points} point${points===1?'':'s'}</b> · ${visitPoints}/10 from eligible unique demo visitors. A verified email is worth 10 points and replaces any visit point for that friend.</p>
-       <p class="tiny">50 points and at least 1 verified email for half price. Free requires 10 verified emails. Anonymous views, repeats, pending signups and purchases alone earn no signup credit. Mention your reward when sharing.</p>`:
-       `<p class="tiny">Only new, verified email signups for ${p.name} count. Views, clicks, pending or duplicate signups, self-referrals and purchases alone don't count. Mention your reward when sharing.</p>`}
+       <p class="tiny">${terms(rule,true)} Anonymous views, repeats, pending signups and purchases alone earn no signup credit. Mention your reward when sharing.</p>`:
+       `<p class="tiny">Only new, verified email signups for ${p.name} count. ${code?'Your link keeps these terms.':'Your terms lock when you create a link.'} Views, clicks, pending or duplicate signups, self-referrals and purchases alone don't count. Mention your reward when sharing.</p>`}
       ${legacy?`<p class="notice">Older purchase-based link retired. ${archived} historical purchase referral${archived===1?' is':'s are'} still in the ledger, not counted as verified email signups. Already claimed upgrades stay unchanged.</p>`:''}
       ${!code?btn('join',legacy?'Create updated email signup link':'Create my email signup link','primary full',o.id):`
        ${linkBox(absolute(url),'Your referral link')}
        <div class="sim"><strong>Try the other side</strong><p class="tiny">Try the friend’s email signup and verification, or jump to the next milestone using fictional identities.</p>
          ${btn('friend','Visit as a friend '+icon('right'),'light full',o.id)}
-         ${count<10?btn('milestone',`Simulate ${threshold-count} more verified signup${threshold-count===1?'':'s'} → ${threshold===5?'50% off':'free'}`,'light full',o.id):''}</div>
-       ${price<E.goal.price?`${price?payment():''}${btn('upgrade',price?'Simulate $10 upgrade':'Claim free upgrade','primary full',o.id)}`:''}`}
+         ${count<rule.free?btn('milestone',`Simulate ${threshold-count} more verified signup${threshold-count===1?'':'s'} → ${threshold===rule.free?'free':deal}`,'light full',o.id):''}</div>
+       ${price<E.goal.price?`${price?payment():''}${btn('upgrade',price?`Simulate ${cash(price)} upgrade`:'Claim free upgrade','primary full',o.id)}`:''}`}
       ${link('receipt/'+o.id,code?'View receipt':'No thanks · View receipt','btn text full')}</div>
     </div>`;
 }
@@ -297,6 +303,30 @@ function orders(seller=false) {
   <strong>${o.refunded?'Reversed':cash(o.payment.cents+(o.upgrade?.cents||0))}</strong>
   ${seller&&!o.refunded?btn('refund','Refund','text',o.id):link('receipt/'+o.id,'View →','text')}</div>`).join(''):empty('No orders yet','Run a test checkout to see orders here.',btn('demo','Try checkout'));
 }
+function readLadder(form){
+  const values=new FormData(form);
+  return Object.fromEntries(['threshold','percent','free'].map(k=>[k,Number(values.get(k))]));
+}
+function ladderPreview(rule,hybrid){
+  return E.validRule(rule)?terms(rule,hybrid)+` Upgrade price: ${cash(E.goal.price)} → ${cash(E.discountPrice(rule))} → $0.`:
+    'Use whole numbers, 1–99% off and 1–100 signups. The free goal must come later.';
+}
+function ladderPanel(p){
+  const rule=E.ladder(state,p.id), hybrid=E.mode(state,p.id)==='hybrid';
+  return `<form id="ladder" class="ladder" data-product="${p.id}">
+    <h3>Reward ladder · ${p.upgrade}</h3>
+    <small>Only new links for ${p.name} use these settings. Existing links keep their terms.</small>
+    <div class="ladder-fields">
+      <label class="field">${hybrid?'Discount goal (×10 pts)':'Signups for discount'}<input type="number" min="1" max="99" name="threshold" value="${rule.threshold}" required></label>
+      <label class="field">Discount (%)<input type="number" min="1" max="99" name="percent" value="${rule.percent}" required></label>
+      <label class="field">Signups for free<input type="number" min="2" max="100" name="free" value="${rule.free}" required></label>
+    </div>
+    <output id="ladder-preview" aria-live="polite">${ladderPreview(rule,hybrid)}</output>
+    <p class="tiny">${hybrid?'10 points per verified signup, plus 1 per eligible unique visitor (up to 10 visitor points). Verified signups replace the corresponding visit points.':'Views and pending signups do not count.'} No purchase required. Save before testing.</p>
+    <button type="submit" class="btn dark">Save reward ladder</button>
+    <span id="ladder-status" role="status"></span>
+  </form>`;
+}
 function campaign(p){
   const rows=E.leadRows(state,p.id), generated=rows.filter(x=>['qualified','pending'].includes(x.status));
   const counted=generated.filter(x=>x.status==='qualified').length;
@@ -313,7 +343,7 @@ function campaign(p){
         <option value="hybrid" ${E.mode(state,p.id)==='hybrid'?'selected':''}>Hybrid demo: email + visit points</option>
       </select></label>
     </div>
-    <p class="tiny">${E.mode(state,p.id)==='hybrid'?'Example points: 10 per verified email signup, 1 per identified unique demo visitor (cap 10). 50 points and at least 1 verified email for half price; 10 verified emails for free.':'5 verified email signups unlock half price. 10 unlock the one-time upgrade for free. Views are analytics only.'} Purchases alone never count. Existing links retain their original mode.</p>
+    ${ladderPanel(p)}
     <div class="chips" role="group" aria-label="Lead report">
       ${[['generated','Leads Generated · '+generated.length],['blocked','Leads Blocked · '+blocked],['timeline','Campaign Timeline · '+activities.length],...(archived.length?[['archived','Legacy purchase records · '+archived.length]]:[])].map(([k,t])=>btn('report',t,'chip',k,`aria-pressed="${report===k}"`)).join('')}
     </div>
@@ -483,14 +513,13 @@ document.addEventListener('click',async e=>{
         pending='Friend '+E.id().slice(0,8);
         go('p/'+o.items[0]+'?via='+E.progress(state,o).code);return;
       case 'milestone':{
-        const {count,code}=E.progress(state,o);
-        const target=count<E.goal.half?E.goal.half:E.goal.free;
+        const {count,code,next:target,rule}=E.progress(state,o);
         for(let i=count;i<target;i++){
           E.visit(state,code,o.items[0]);
           const guest='Guest '+E.id().slice(0,8);
           E.verify(state,E.signup(state,{buyer:guest,product:o.items[0],code}).id);
         }
-        toast(target===E.goal.free?'Free upgrade unlocked':'Half price unlocked');
+        toast(target===rule.free?'Free upgrade unlocked':rule.percent+'% off unlocked');
         break;
       }
       case 'refund':E.refund(state,v);toast('Demo order reversed');break;
@@ -511,6 +540,12 @@ document.addEventListener('click',async e=>{
   }catch(error){toast(error.message);}
 });
 document.addEventListener('input',e=>{
+  if(e.target.form?.id==='ladder'){
+    const rule=readLadder(e.target.form);
+    $('ladder-preview').textContent=ladderPreview(rule,E.mode(state,selected)==='hybrid');
+    $('ladder-status').textContent='Unsaved';
+    e.target.form.querySelector('button').disabled=!E.validRule(rule);
+  }
   if(e.target.id==='query'){query=e.target.value;$('results').innerHTML=rows();}
 });
 document.addEventListener('change',e=>{
@@ -528,6 +563,18 @@ document.addEventListener('change',e=>{
 
 });
 document.addEventListener('submit',e=>{
+  if(e.target.id==='ladder'){
+    e.preventDefault();
+    if(selected!==e.target.dataset.product||!product(selected)) return;
+    try{
+      E.saveLadder(state,selected,readLadder(e.target));
+      save();render();
+      $('ladder-status').textContent=temporary?'Applied for this session':'Saved for new links';
+      $('ladder').querySelector('button').focus({preventScroll:true});
+      toast($('ladder-status').textContent);
+    }catch(error){$('ladder-status').textContent=error.message;}
+    return;
+  }
   if(e.target.id==='couponForm'){
     e.preventDefault();
     coupon=String(new FormData(e.target).get('coupon')||'').trim().toUpperCase();

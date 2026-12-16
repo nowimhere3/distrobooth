@@ -2,7 +2,7 @@
 const Commerce = (() => {
   const id = () => Array.from(crypto.getRandomValues(new Uint8Array(8)),
     byte => byte.toString(16).padStart(2,'0')).join('');
-  const fresh = () => ({leads:[], campaignEvents:[], referralModes:{}, demoVisits:[], launches:{}, partners:[], votes:[],saved:[], orders:[], links:[], events:[], cart:[], drafts:[]});
+  const fresh = () => ({rewardRules:{},leads:[], campaignEvents:[], referralModes:{}, demoVisits:[], launches:{}, partners:[], votes:[],saved:[], orders:[], links:[], events:[], cart:[], drafts:[]});
   const hydrate = data => ({...fresh(), ...(data||{})});
   const methods = ['Stripe', 'PayPal'];
   const gateways = Object.fromEntries(methods.map(name => [name, {
@@ -13,6 +13,20 @@ const Commerce = (() => {
   }]));
   const FIRST='FIRST20';
   const goal = {half:5, free:10, price:2000};
+  const defaultRule=Object.freeze({threshold:goal.half,percent:50,free:goal.free});
+  function validRule(rule){
+    return !!rule && [rule.threshold,rule.percent,rule.free].every(Number.isSafeInteger) &&
+      rule.threshold>=1 && rule.threshold<rule.free && rule.free<=100 && rule.percent>=1 && rule.percent<=99;
+  }
+  const normalized=r=>validRule(r)?{threshold:r.threshold,percent:r.percent,free:r.free}:{...defaultRule};
+  const ladder=(s,sku)=>normalized(s.rewardRules?.[sku]);
+  const discountPrice=rule=>Math.round(goal.price*(100-rule.percent)/100);
+  function saveLadder(s,sku,rule){
+    if(typeof sku!=='string'||!/^[a-z][a-z0-9-]*$/.test(sku)||!validRule(rule))
+      throw Error('Choose whole numbers: 1–99% off and 1–100 signups. Free must come later.');
+    s.rewardRules={...s.rewardRules,[sku]:normalized(rule)};
+    campaignEvent(s,sku,'Viral Upsell terms saved',rule.threshold+' → '+rule.percent+'% off · '+rule.free+' → free · new links only');
+  }
   const note = (s, event, detail) => s.events.unshift({event,detail,time:Date.now()});
   const live = (s, orderId) => s.orders.find(o=>o.id===orderId && !o.refunded);
   const link = (s, code, product) => s.links.find(l=>l.code===code && l.product===product &&
@@ -42,6 +56,7 @@ const Commerce = (() => {
     if(type==='reward'){
       out.qualifier='lead';
       out.mode=mode(s,product);
+      out.rule=ladder(s,product);
       campaignEvent(s,product,'Referral link created',out.mode==='hybrid'?
         'Hybrid demo: verified email signup points plus capped, identified visitor points':'Counts verified unique email signups only',out.code);
     }
@@ -199,8 +214,12 @@ const Commerce = (() => {
     const visitors=code&&hybrid&&!order.refunded?s.demoVisits.filter(x=>x.code===code&&
       !s.leads.some(y=>y.product===x.product&&y.buyer===x.buyer&&y.status==='qualified'&&link(s,y.code,y.product))):[];
     const visitPoints=Math.min(10,new Set(visitors.map(x=>x.buyer)).size),points=10*count+visitPoints;
-    const price=hybrid?(count>=goal.free?0:count>0&&points>=50?goal.price/2:goal.price):rewardPrice(count);
-    return {count,price,code,hybrid,points,visitPoints,legacy:old,archived:old?legacyCount(s,order):0};
+    // A link without terms predates customization. Never apply today's seller rules to it.
+    const rule=active?normalized(active.rule):ladder(s,order.items[0]);
+    const earned=hybrid?count>0&&points>=10*rule.threshold:count>=rule.threshold;
+    const price=count>=rule.free?0:earned?discountPrice(rule):goal.price;
+    const next=earned?rule.free:hybrid?Math.max(1,Math.ceil((10*rule.threshold-visitPoints)/10)):rule.threshold;
+    return {rule,next,count,price,code,hybrid,points,visitPoints,legacy:old,archived:old?legacyCount(s,order):0};
   }
   function upgrade(s,orderId,provider) {
     const o=live(s,orderId);
@@ -231,6 +250,6 @@ const Commerce = (() => {
       }
     }
   }
-  return {id,fresh,hydrate,quote,cancel,renew,isEmailReward,mode,signup,verify,leadRows,campaignEvent,methods,aliases,enroll,rates,goal,live,link,addLink,visit,checkout,progress,upgrade,refund,note};
+  return {id,fresh,hydrate,ladder,saveLadder,validRule,discountPrice,quote,cancel,renew,isEmailReward,mode,signup,verify,leadRows,campaignEvent,methods,aliases,enroll,rates,goal,live,link,addLink,visit,checkout,progress,upgrade,refund,note};
 })();
 if(typeof module!=='undefined') module.exports=Commerce;

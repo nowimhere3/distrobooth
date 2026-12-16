@@ -290,3 +290,15 @@ progress{height:13px;width:100%}
 .affiliateInvite summary:hover{color:var(--signal)}
 
 .referralOffer p{margin:4px 0 6px}
+
+.ladder{padding:16px;border:1px solid var(--line);border-radius:16px;margin:14px 0;background:#191b20}
+.ladder h3{margin:0 0 5px}
+.ladder-fields{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;align-items:end}
+.ladder-fields .field{min-width:0;margin:14px 0}
+.ladder-fields input{min-width:0;width:100%}
+.ladder output{display:block;font-weight:650}
+#ladder-status{display:inline-block;margin:6px;font-size:13px;color:var(--signal)}
+@media(max-width:600px){
+ .ladder-fields{grid-template-columns:1fr;gap:0;margin:8px 0}
+ .ladder-fields .field{margin:5px 0}
+}
