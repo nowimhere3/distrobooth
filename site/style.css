@@ -226,3 +226,58 @@ progress{height:13px;width:100%}
 @media(prefers-reduced-motion:reduce){
  button,a,#toast{transition:none}
 }
+
+/* The signature loop gets the top billing; the marketplace remains below. */
+.viralHero{position:relative;display:grid;grid-template-columns:minmax(0,1.2fr) minmax(285px,1fr);align-items:center;gap:28px;
+  border:1px solid #55585e;border-radius:22px;padding:35px 36px;margin-bottom:20px;
+  background:radial-gradient(ellipse at 95% 6%,#5154595c,transparent 65%),linear-gradient(136deg,#303236,#212325 57%,#1a1b1e);
+  box-shadow:inset 0 1px 0 #ffffff13,0 14px 32px #0004}
+.viralIntro h1{font-size:clamp(35px,4.6vw,58px);line-height:1.04;letter-spacing:-.055em;margin:14px 0 14px;text-wrap:balance}
+.viralIntro p{font-size:17px;max-width:34ch;margin-top:0;color:#d3d4d7}
+.viralIntro small{margin-top:11px;font-size:12px}
+.viralIntro .actions{flex-wrap:wrap;gap:8px}
+.viralDiagram{display:grid;gap:6px;border-radius:15px;border:1px solid var(--line);background:var(--inset);padding:11px;box-shadow:inset 0 1px 0 #ffffff12,0 12px 25px #0004}
+.viralDiagram>div{display:flex;align-items:center;gap:11px;padding:9px 11px;border:1px solid #36383c;border-radius:9px;background:var(--panel);line-height:1.3}
+.viralDiagram>div span:nth-child(2){flex:1}
+.viralDiagram>div svg{margin-left:auto;color:var(--signal)}
+.viralDiagram i{font:600 11px ui-monospace,monospace;color:var(--muted);font-style:normal;letter-spacing:.07em}
+.viralDiagram small{margin-top:2px;font-size:11px}
+.viralDiagram>.diagramLabel{background:none;border:0;color:var(--muted);font:600 11px ui-monospace,monospace;letter-spacing:.07em}
+.diagramLabel span{display:block;width:6px;height:6px;background:var(--green);border-radius:50%;box-shadow:0 0 8px #a5e2c866}
+.viralDiagram>.unlock{background:var(--signal-wash);border-color:color-mix(in srgb,var(--line),var(--signal) 35%)}
+.viralDiagram .unlock b{color:var(--signal)}
+.featuredLaunch .intro{padding-top:30px;padding-bottom:30px}
+.featuredLaunch .intro h1{font-size:clamp(34px,3.6vw,50px)}
+.featuredLaunch .cover .editor{top:14%}
+.campaignBoard h2{margin-top:5px}
+.campaignBoard .chips{margin:16px 0}
+.campaignBoard .orderLine>div:last-child{text-align:right}
+.lead-status.qualified{color:var(--green)}
+.lead-status.pending{color:var(--muted)}
+.lead-status.blocked,.timer span{color:var(--signal)}
+.timer{margin:13px 0;padding:10px 13px;border:1px solid var(--line);background:var(--inset);border-radius:9px}
+.timer span{display:block;font-weight:700;font-variant-numeric:tabular-nums}
+.timerActions{margin-top:9px;flex-wrap:wrap}
+.coupon{display:flex;gap:8px;align-items:end}
+.coupon .field{flex:1;min-width:0;margin-bottom:0}
+.coupon .btn{flex-shrink:0}
+.btn:disabled{opacity:.5;cursor:not-allowed}
+@media(max-width:780px){
+  .viralHero{grid-template-columns:minmax(0,1fr);gap:20px;padding:25px}
+  .viralIntro h1{font-size:clamp(33px,7.8vw,53px)}
+ }
+@media(max-width:600px){
+ .viralHero{padding:19px 16px;border-radius:16px}
+ .viralIntro p{font-size:15px}
+ .viralIntro .btn,.timerActions .btn{padding:10px 11px;font-size:13px}
+ .viralDiagram{padding:7px}
+ .viralDiagram>div{padding:8px 7px;gap:6px;font-size:13px}
+ .viralDiagram svg{width:15px}
+ .campaignBoard .line.wrapline>label{min-width:140px}
+ .coupon .btn{padding-left:10px;padding-right:10px}
+}
+
+@media(max-width:460px){
+ .campaignBoard .line.wrapline{display:grid;grid-template-columns:1fr;gap:6px}
+ .campaignBoard .line.wrapline>.btn{justify-self:start}
+}

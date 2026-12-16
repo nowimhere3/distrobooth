@@ -1,0 +1,75 @@
+const test=require('node:test');
+const assert=require('node:assert/strict');
+const E=require('../site/engine.js');
+const CATALOG=[{id:'sprout',price:35},{id:'cutroom',price:39,plan:{cents:1500}}];
+const buy=(s,options={})=>E.checkout(s,CATALOG,{key:E.id(),buyer:'Alex',provider:'Stripe',items:['sprout'],...options});
+test('v2 state migrates without losing existing data or purchase-only link qualification',()=>{
+  const order={id:'o',items:['sprout'],buyer:'Alex',commissions:[],payment:{cents:3500}};
+  const old={orders:[order],links:[{code:'prior',order:'o',product:'sprout',type:'reward'}],votes:['cutroom']};
+  const s=E.hydrate(JSON.parse(JSON.stringify(old)));
+  assert.deepEqual(s.votes,['cutroom']);assert.deepEqual(s.leads,[]);
+  assert.equal(E.progress(s,s.orders[0]).kind,'sale');
+  buy(s,{via:'prior',buyer:'Sam'});
+  assert.equal(E.progress(s,s.orders.find(o=>o.id==='o')).count,1);
+  assert.equal(E.leadRows(s,'sprout')[0].status,'qualified');
+});
+test('signup campaign records visit, pending, verified, self, repeat and failed verification separately',()=>{
+  const s=E.fresh(),o=buy(s), l=E.addLink(s,'reward','sprout',o.id);
+  E.visit(s,l.code,'sprout');
+  assert.equal(E.leadRows(s,'sprout').length,0);
+  const signup=buyer=>E.signup(s,{product:'sprout',code:l.code,buyer});
+  const lead=signup('Sam');
+  assert.equal(lead.status,'pending');
+  assert.equal(E.progress(s,o).count,0);
+  assert.equal(signup('Sam').reason,'Duplicate signup');
+  assert.equal(signup('Alex').reason,'Self-referral');
+  E.verify(s,lead.id,true);
+  E.verify(s,lead.id,true); // idempotent
+  assert.equal(E.progress(s,o).count,1);
+  assert.equal(E.verify(s,signup('Jo').id,false).reason,'Verification failed');
+  assert.equal(buy(s,{via:l.code,buyer:'Kim'}).commissions.length,0);
+  assert.equal(E.progress(s,o).count,1);
+  assert.equal(E.leadRows(s,'sprout').filter(x=>x.status==='blocked').length,3);
+  assert.equal(s.campaignEvents.filter(x=>x.event==='Signup verified').length,1);
+  E.refund(s,o.id);
+  assert.equal(E.progress(s,o).count,0);
+  assert.ok(E.leadRows(s,'sprout').every(x=>x.status==='blocked'));
+});
+test('changing qualification affects new links only and an alias cannot qualify twice across modes',()=>{
+  const s=E.fresh(), o=buy(s), l=E.addLink(s,'reward','sprout',o.id);
+  const first=E.signup(s,{product:'sprout',code:l.code,buyer:'Sam'});
+  E.verify(s,first.id);
+  s.campaignRules.sprout='sale';
+  const s2=E.addLink(s,'reward','sprout',buy(s,{buyer:'Jo'}).id);
+  assert.equal(E.progress(s,o).kind,'lead');
+  assert.equal(s2.qualifier,'sale');
+  assert.equal(buy(s,{via:s2.code,buyer:'Sam'}).reason,'Already credited as a signup');
+});
+test('coupon affects first billing only, with correct monthly schedule, repeat renewal rejection and cancellation',()=>{
+  const s=E.fresh();
+  const now=Date.UTC(2026,0,31,12);
+  const o=buy(s,{items:['cutroom'],coupon:'FIRST20',monthly:true,now});
+  assert.equal(o.payment.cents,1200);
+  assert.equal(o.pricing.discount,300);
+  const d=o.subscription.nextAt;
+  assert.equal(new Date(d).toISOString(),'2026-02-28T12:00:00.000Z');
+  assert.equal(E.renew(s,o.id,d).cents,1500);
+  assert.equal(new Date(o.subscription.nextAt).toISOString(),'2026-03-31T12:00:00.000Z');
+  assert.throws(()=>E.renew(s,o.id,d),/date not reached/);
+  E.cancel(s,o.id,d);
+  assert.throws(()=>E.renew(s,o.id,o.subscription.nextAt),/not active/);
+  assert.equal(o.subscription.renewals.length,1);
+});
+test('unknown codes and true cutoff block checkout; affiliate rates use discounted eligible item only',()=>{
+  const s=E.fresh(),p=E.enroll(s,'Sam'),a=E.enroll(s,'Jo',p.invite,true);
+  const {code}=E.addLink(s,'partner','cutroom',undefined,a.alias);
+  const now=Date.UTC(2026,0,1);
+  s.launches.cutroom=now;
+  const options={items:['cutroom','sprout'],via:code};
+  assert.throws(()=>buy(s,{...options,coupon:'INVALID'}),/not recognized/);
+  assert.throws(()=>buy(s,{...options,coupon:'EXPIRED20'}),/expired/);
+  assert.throws(()=>buy(s,{...options,coupon:'FIRST20',now}),/expired/);
+  const o=buy(s,{...options,coupon:'FIRST20',now:now-1});
+  assert.equal(o.payment.cents,6620);
+  assert.deepEqual(o.commissions.map(x=>x.cents),[624,156]);
+});
