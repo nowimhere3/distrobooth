@@ -252,6 +252,36 @@ progress{height:13px;width:100%}
 .campaignBoard h2{margin-top:5px}
 .campaignBoard .chips{margin:16px 0}
 .campaignBoard .orderLine>div:last-child{text-align:right}
+/* Separate the aggregate funnel from individual lead and audit records. */
+.funnelHealth{padding:20px;border:1px solid #51555c;border-radius:14px;background:
+  radial-gradient(ellipse at 100% 0%,#52565d42,transparent 72%),#1b1d20}
+.funnelHeader{display:flex;align-items:flex-start;justify-content:space-between;flex-wrap:wrap;gap:12px}
+.funnelHeader h3{font-size:24px;margin-top:5px}
+.funnelHeader p{margin:6px 0 0}
+.funnelHeader .field{margin:0;flex:0 1 235px}
+.funnelHeader select{min-height:44px}
+.funnelMetrics{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin:16px 0 14px}
+.funnelMetrics>div{padding:10px 12px;background:var(--inset);border:1px solid var(--line);border-radius:9px}
+.funnelMetrics dt{font-size:13px;font-weight:650}
+.funnelMetrics dd{margin:0}
+.funnelMetrics strong{display:block;font-size:25px;line-height:1.25;font-variant-numeric:tabular-nums}
+.funnelMetrics small{font-size:12px}
+.funnelMetrics>div:last-child strong{color:var(--green)}
+.funnelStatus{display:grid;gap:5px;font-size:14px}
+.funnelStatus .btn{justify-self:start;margin-top:7px;min-height:44px}
+.funnelMeter{height:7px;margin:6px 0 4px;border-radius:9px;background:var(--wash);overflow:hidden}
+.funnelMeter span{display:block;width:var(--verified);height:100%;background:var(--green)}
+.funnelBlocked{margin-top:14px;padding-top:12px;border-top:1px solid var(--line)}
+.funnelBlocked h4{color:var(--signal);margin:0}
+.funnelBlocked ul{margin:8px 0 0;padding-left:1.2em;display:grid;gap:7px}
+.funnelBlocked strong{font-size:14px}
+@media(max-width:680px){
+ .funnelMetrics{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+@media(max-width:400px){
+ .funnelHealth{padding:12px}
+ .funnelMetrics>div{padding:8px}
+}
 .lead-status.qualified{color:var(--green)}
 .lead-status.pending{color:var(--muted)}
 .lead-status.blocked,.timer span{color:var(--signal)}

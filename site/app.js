@@ -6,7 +6,7 @@ const cash=c=>'$'+(c/100).toFixed(2).replace('.00','');
 const STORE='marketplace.lab.v2';
 let state=E.fresh(), temporary=false, filter='All', query='', sort='Top', selected='cutroom';
 let buyer='Alex', via='', method='Stripe', source='market', key=E.id(), pending='';
-let monthly=false, coupon='', report='generated', demoVisitor='';
+let monthly=false, coupon='', report='generated', demoVisitor='', healthScope='';
 const shortDate=t=>new Intl.DateTimeFormat(undefined,{dateStyle:'medium',timeStyle:'short'}).format(t);
 const inputDate=t=>{const d=new Date(t);return new Date(t-d.getTimezoneOffset()*60000).toISOString().slice(0,16);};
 let view='market', current='', toastTimer;
@@ -297,6 +297,48 @@ function orders(seller=false) {
   <strong>${o.refunded?'Reversed':cash(o.payment.cents+(o.upgrade?.cents||0))}</strong>
   ${seller&&!o.refunded?btn('refund','Refund','text',o.id):link('receipt/'+o.id,'View →','text')}</div>`).join(''):empty('No orders yet','Run a test checkout to see orders here.',btn('demo','Try checkout'));
 }
+const healthAdvice={
+  'Duplicate signup':'Check the original signup. Repeat entries can’t earn a second reward.',
+  'Self-referral':'Keep the buyer and invited guest separate when testing.',
+  'Verification failed':'Review the verification step before treating this entry as a lead.',
+  'Earning order reversed':'The originating order was reversed. Its link can no longer earn credit.',
+  'Inactive or incorrect signup link':'Use an active email signup link for this listing.',
+  'Retired purchase-based link; use the new email signup link':'Replace the retired purchase link with an email signup link.'
+};
+function funnelHealth(p){
+  const h=E.referralHealth(state,p.id,healthScope);
+  const metrics=[
+    ['Link opens',h.opens,'Events, including repeats'],
+    ['Accepted signups',h.accepted,'Distinct: pending or verified'],
+    ['Pending',h.pending,'No signup credit yet'],
+    ['Verified',h.verified,'Eligible email signups']
+  ];
+  return `<section class="funnelHealth" aria-labelledby="funnel-title">
+    <div class="funnelHeader">
+      <div><div class="eyebrow">Performance · Sandbox</div><h3 id="funnel-title">Referral funnel health</h3>
+        <p class="tiny">Browser-local demo activity for ${esc(p.name)}. Affiliate sales and archived purchases aren’t included.</p></div>
+      ${h.links.length?`<label class="field">Health view · Referral link<select id="healthScope">
+        <option value="">All links</option>
+        ${h.links.map((l,i)=>`<option value="${i+1}" ${l.code===healthScope?'selected':''}>Link ${i+1} · ${l.hybrid?'Hybrid':'Email'} · ${l.active?'Active':'Revoked'}</option>`).join('')}
+      </select></label>`:''}
+    </div>
+    <dl class="funnelMetrics">
+      ${metrics.map(([label,value,note])=>`<div><dt>${label}</dt><dd><strong>${value}</strong><small>${note}</small></dd></div>`).join('')}
+    </dl>
+    <div class="funnelStatus">
+      ${h.accepted?`<div><b>${h.verified} of ${h.accepted} accepted signups verified</b>
+        <div class="funnelMeter" aria-hidden="true" style="--verified:${100*h.verified/h.accepted}%"><span></span></div></div>`:
+        `<b>${h.blocked?'No accepted signups in this view.':h.links.length?'No signups recorded in this view yet.':'No referral links tested for this listing yet.'}</b>`}
+      <small>Opens aren’t unique people. A visit-to-signup conversion rate isn’t available.${healthScope?" Lead records below still show all links for this listing.":""}</small>
+      ${h.identified!==null?`<small>${h.identified} distinct identified demo visitor${h.identified===1?'':'s'} recorded on hybrid links. This is not a point balance.</small>`:''}
+      ${h.next?link('verify/'+h.next,'Review oldest pending signup '+icon('right',16),'btn dark'):
+        !h.links.length?'<small>Use “Test this campaign” to create a demo link, then try a friend’s signup.</small>':''}
+    </div>
+    ${h.blocked?`<div class="funnelBlocked"><h4>${h.blocked} blocked signup ${h.blocked===1?'record':'records'}</h4>
+      <ul>${h.reasons.map(({reason,count})=>`<li><strong>${esc(reason)} · ${count}</strong><small>${esc(Object.hasOwn(healthAdvice,reason)?healthAdvice[reason]:'Check the existing signup record for this result.')}</small></li>`).join('')}</ul>
+    </div>`:''}
+  </section>`;
+}
 function campaign(p){
   const rows=E.leadRows(state,p.id), generated=rows.filter(x=>['qualified','pending'].includes(x.status));
   const counted=generated.filter(x=>x.status==='qualified').length;
@@ -314,12 +356,13 @@ function campaign(p){
       </select></label>
     </div>
     <p class="tiny">${E.mode(state,p.id)==='hybrid'?'Example points: 10 per verified email signup, 1 per identified unique demo visitor (cap 10). 50 points and at least 1 verified email for half price; 10 verified emails for free.':'5 verified email signups unlock half price. 10 unlock the one-time upgrade for free. Views are analytics only.'} Purchases alone never count. Existing links retain their original mode.</p>
-    <div class="chips" role="group" aria-label="Lead report">
+    ${funnelHealth(p)}
+    <div class="chips" role="group" aria-label="Lead records · all links for this listing">
       ${[['generated','Leads Generated · '+generated.length],['blocked','Leads Blocked · '+blocked],['timeline','Campaign Timeline · '+activities.length],...(archived.length?[['archived','Legacy purchase records · '+archived.length]]:[])].map(([k,t])=>btn('report',t,'chip',k,`aria-pressed="${report===k}"`)).join('')}
     </div>
-    ${report==='generated'?`<p><b>${counted} qualified</b> · ${generated.length-counted} pending verification. Visits do not count.</p>`:
+    ${report==='generated'?`<p><b>${counted} qualified</b> · ${generated.length-counted} pending verification. Visits do not count as signups.</p>`:
       report==='blocked'?'<p>Signups denied credit. Nothing is charged or sent.</p>':
-      report==='archived'?'<p>Retained historical records. Purchases cannot add to verified signup totals.</p>':'<p>Most recent activity first. Visits are tracked separately and do not count.</p>'}
+      report==='archived'?'<p>Retained historical records. Purchases cannot add to verified signup totals.</p>':'<p>Most recent activity first. Visits may add hybrid points but do not count as signups.</p>'}
     ${report==='timeline'?
       (activities.length?activities.slice(0,80).map(x=>`<div class="event"><small>${esc(shortDate(x.time))}</small><b>${esc(x.event)}</b><span>${esc(x.reason)}${x.code?' · '+esc(x.code.slice(0,6)):''}</span></div>`).join(''):'<small>No campaign activity yet.</small>'):
       (subset.length?subset.slice(0,80).map(x=>`<div class="orderLine">
@@ -441,7 +484,7 @@ document.addEventListener('click',async e=>{
         document.querySelector(`[data-do="report"][data-value="${v}"]`)?.focus({preventScroll:true});
         return;
       }
-      case 'report-for':selected=v;report='generated';go('seller');return;
+      case 'report-for':selected=v;report='generated';healthScope='';go('seller');return;
       case 'verify':
       case 'deny':E.verify(state,v,action==='verify');break;
       case 'launch-quick':state.launches.cutroom=Date.now()+600000;toast('Coupon cutoff saved');break;
@@ -499,7 +542,7 @@ document.addEventListener('click',async e=>{
           b.dataset.confirm='yes';b.textContent='Confirm: erase demo orders, links, votes and drafts';return;
         }
         state=E.fresh();filter='All';query='';via='';source='market';sort='Top';
-        buyer='Alex';key=E.id();selected='cutroom';method='Stripe';pending='';monthly=false;coupon='';report='generated';
+        buyer='Alex';key=E.id();selected='cutroom';method='Stripe';pending='';monthly=false;coupon='';report='generated';healthScope='';
         save();render(true);toast('Demo reset');return;
       default:return;
     }
@@ -518,7 +561,13 @@ document.addEventListener('change',e=>{
   if(t.id==='sort'){sort=t.value;$('results').innerHTML=rows();}
   if(t.id==='buyer') buyer=t.value;
   if(t.name==='provider') method=t.value;
-  if(t.id==='sku'||t.id==='campaignSku'){selected=t.value;report='generated';render();}
+  if(t.id==='sku'||t.id==='campaignSku'){
+    selected=t.value;report='generated';healthScope='';render();$(t.id)?.focus({preventScroll:true});
+  }
+  if(t.id==='healthScope'){
+    healthScope=E.referralHealth(state,selected).links[Number(t.value)-1]?.code||'';
+    render();$('healthScope')?.focus({preventScroll:true});
+  }
   if(t.name==='billing'){monthly=t.value==='month';render();document.querySelector('[name=billing]:checked')?.focus();}
   if(t.id==='referralMode'){
     state.referralModes[selected]=t.value;

@@ -107,6 +107,34 @@ const Commerce = (() => {
         reason:o.reason||(o.refunded?'Order refunded':!link(s,o.via,product)?'Earning order reversed':null)})),
     ].sort((a,b)=>b.at-a.at);
   }
+  // Read the same browser ledger used by the report. No new measurement or attribution.
+  function referralHealth(s,product,code=''){
+    const scope=s.links.filter(l=>l.product===product&&isEmailReward(l));
+    const links=scope.filter(l=>!code||l.code===code);
+    const codes=new Set(links.map(l=>l.code)), hybridCodes=new Set(links.filter(l=>l.mode==='hybrid').map(l=>l.code));
+    const rows=leadRows(s,product).filter(x=>!code||x.code===code&&codes.has(x.code));
+    const verified=new Set(rows.filter(x=>x.status==='qualified').map(x=>x.buyer));
+    const pending=rows.filter(x=>x.status==='pending'&&!verified.has(x.buyer));
+    const pendingCount=new Set(pending.map(x=>x.buyer)).size;
+    const blocked=rows.filter(x=>x.status==='blocked');
+    const counts=new Map();
+    for(const x of blocked){
+      const reason=x.reason||'Unspecified';
+      counts.set(reason,(counts.get(reason)||0)+1);
+    }
+    return {
+      opens:s.campaignEvents.filter(x=>x.product===product&&x.event==='Link opened'&&codes.has(x.code)).length,
+      identified:hybridCodes.size?new Set(s.demoVisits.filter(v=>
+        v.product===product&&hybridCodes.has(v.code)).map(v=>v.buyer)).size:null,
+      links:scope.map(l=>({code:l.code,active:!!link(s,l.code,product),hybrid:l.mode==='hybrid'})),
+      accepted:verified.size+pendingCount,
+      pending:pendingCount,
+      verified:verified.size,
+      blocked:blocked.length,
+      reasons:[...counts].sort(([a,n],[b,m])=>m-n||a.localeCompare(b)).map(([reason,count])=>({reason,count})),
+      next:pending[pending.length-1]?.id
+    };
+  }
   function quote(s,products,{monthly=false,coupon='',now=Date.now()}={}){
     const item=products.find(p=>p.plan),code=coupon.trim().toUpperCase();
     const installment=monthly?item?.plan?.cents||0:0;
@@ -231,6 +259,6 @@ const Commerce = (() => {
       }
     }
   }
-  return {id,fresh,hydrate,quote,cancel,renew,isEmailReward,mode,signup,verify,leadRows,campaignEvent,methods,aliases,enroll,rates,goal,live,link,addLink,visit,checkout,progress,upgrade,refund,note};
+  return {id,fresh,hydrate,quote,cancel,renew,isEmailReward,mode,signup,verify,leadRows,referralHealth,campaignEvent,methods,aliases,enroll,rates,goal,live,link,addLink,visit,checkout,progress,upgrade,refund,note};
 })();
 if(typeof module!=='undefined') module.exports=Commerce;
