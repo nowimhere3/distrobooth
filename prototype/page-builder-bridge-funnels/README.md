@@ -1,0 +1,117 @@
+# DistroBooth · Page Builder, Bridge Pages & Funnels (Interactive Prototype)
+
+> **Branch:** `feature/page-builder-bridge-funnels` (from approved V2 checkpoint `d29504f`). This folder is a copy of `prototype/opus-one-page-update/`, which is preserved unchanged, as is the `site/` marketplace. Everything below the next two sections is inherited V2 documentation.
+
+## Foundation Integrity A: checkout, quote, order and receipt
+
+Implements only the checkout and order slice of Phase 0 from the Opus Universal Studio design report (`Plumbing SLC/Reports/Claude/`). New file: `js/store.js` (loaded after `participant.js`, before `buyer.js`).
+
+- **Entity store (`S.ent`):** `offerOf(product)` (priced in integer cents), one **checkout session per product/offer** (`session(p)`: plan, bump, coupon, coupon draft, buyer email), and immutable **orders**.
+- **One quote selector:** `quote(p)` returns integer cents and line items. Every price shown (summary, pay button, listing buy bar, sales-page sticky bar) reads it; none re-derive a price.
+- **No cross-product leakage:** bumps, plans and coupons live on the product's session. A purchase resets that session.
+- **Buyer input survives changes:** plan, bump and coupon changes swap only the affected checkout block(s) in place (no full re-render). Email and coupon text are stored on the session, and focus is restored.
+- **Orders are frozen snapshots** (product, offer version, plan, line items, discount, total, email) created at simulated payment. Receipts render only from an order: `#/thanks/:orderId`. Unknown ids, and `#/thanks` with no orders, show an **order-not-found** state; nothing is fabricated. Post-purchase recovery state (joined, declined, bought) is stored beside the order, not inside it.
+- **URL coupons** (`#/page/cutroom?coupon=CODE`) are a suggestion stored on that product's session only.
+- **Not in this Play:** page draft/published revisions, campaign versions, participant identity (the dashboard is still Maya), listing synchronization, hidden CTA anchors, new page types.
+- **Known limits:** orders are frozen in memory and re-frozen after load; localStorage can still be edited by hand. The `#/checkout/addon` reward-coupon flow is unchanged and still Maya-specific.
+
+## Foundation Integrity B: page documents, revisions, listing sync, CTA targets
+
+New file: `js/pages.js` (loaded after `store.js`). Studio and listing code were adjusted to use it. Visual design is unchanged apart from a page picker, History, New page and Preview draft controls in the Studio header.
+
+- **Page collection (`S.pages`):** individually identified page documents (`pg_cutroom`, `pg_wave`, plus "New page"). Each has an editable **draft** and a list of **revisions**. Type is always `sales`; no new page types. Cutroom is seeded as published revision 1 so the demo flow works; Waveform is seeded as a never-published draft.
+- **Draft vs published:** Studio edits change the draft only. **Publish** validates, then appends an immutable (deep-frozen) revision. The public route `#/page/:slug` renders only the published revision; an unpublished page shows "isn't published yet". `#/page/:slug?preview=1` is a labelled seller preview of the draft.
+- **States:** Draft (never published), Published (draft equals live revision), Unpublished changes (draft differs). Republishing without changes creates no revision.
+- **History:** lists revisions and marks the live one. "Restore as draft" copies a revision into the draft after confirmation; it never publishes.
+- **Listing synchronization:** the marketplace listing is a projection of the **published revision** (`listingContent()`): sync on uses its hero headline, bullets and first two testimonials; sync off, or no published page, uses the product defaults. Draft content, including the sync switch itself, reaches the listing only on publish. The "full sales page" link appears only when a published revision exists.
+- **Semantic CTA targets:** hero buttons, CTA sections and the sticky buy bar no longer name a DOM id. On click, `goto-checkout` scrolls to and focuses whichever checkout is visible at the current viewport. The mobile clone of checkout now respects its mobile visibility setting.
+- **Publish checks (blocking):** buttons that need a checkout cannot be published when the page has no checkout, or when checkout is hidden on a device that shows those buttons (desktop and mobile are checked separately). The Studio lists each problem with a fix.
+- **Regression tests:** `node prototype/page-builder-bridge-funnels/tests/regression.cjs` (from `distrobooth-main`). Zero dependencies: serves the repo over local HTTP and drives headless Chrome or Edge (set `CHROME=` if not auto-found). Covers Foundation A and B and a route smoke test at 1280 and 390 px.
+- **Still out of scope (later plays):** campaign versions, participant identity, reward-coupon checkout, reward eligibility (Integrity C); rich text, fonts, page widths, Simple/Advanced modes, JV pages, timed VSL reveals, affiliate bridge pages.
+- **Known limits:** preview URLs and the whole prototype are unauthenticated static pages, so "seller preview" is a label, not access control. Only the page's document and listing flag are versioned; the checkout recovery settings (`S.recovery`) are not. Seller-side links that name `page/cutroom` still assume the seeded slug.
+
+## Foundation Integrity C (this Play): campaign versions, participant identity, enrollment
+
+New file: `js/versions.js` (after `pages.js`). `data.js` gained one hook so progress and rewards can use per-person terms.
+
+**Entity boundaries (all under the prototype's own storage key):**
+
+| Entity | State | Rule |
+| --- | --- | --- |
+| Campaign | `S.camps[id]`: editable `draft` terms + immutable `versions[]` + `published` number | Terms = qualifying activity, thresholds/reward tiers, recovery-offer terms. `DEMO.CAMPAIGNS` is only a projection of the published version (rebuilt by `projectCampaigns()`); never edit it directly. |
+| Identity | Maya (`maya`, explicit demo persona) or a buyer identity in `S.idents`, created from a receipt's email | Each identity maps to a person index in `DEMO.PEOPLE` (buyers are appended after the 64 seeded people). |
+| Enrollment | `S.enroll[]`: identity, campaign, `versionNo`, `sourceOrderId`, **frozen copy of the terms** | New enrollments copy the published version at that moment. Seeded people (including Maya) are enrolled under v1. |
+| Persona state | `S.participant` = active persona; others in `S.pstates` | Switching swaps the objects; state never merges. Activity (`S.extra`) is tagged by person index. |
+
+- **One authority for terms:** the recovery thresholds, reward and qualifying activity were removed from presentation state (`S.recovery`); the seller page edits the campaign **draft**, "Publish terms" creates the next version. The buyer receipt, the seller preview (draft), campaign detail ("Terms vN"), the participant dashboard, campaign page and share kit all read a campaign version. Progress and rewards (`DEMO.progress`, `buildRewards`) use the enrollment's frozen terms through `DEMO.setTermsFor`.
+- **Joining from a receipt:** creates the buyer's own identity and enrollment tied to the source order, switches the participant view to them (progress starts at zero), and "Open my dashboard" opens it. A "Viewing as" selector on every participant page switches personas, including Maya.
+- **Commercial rules:** no commission logic added. Affiliate compensation and participant rewards stay separate, and inherited commissions are not implemented. All verification is simulated.
+- **Not in this Play:** reward-coupon checkout (`#/checkout/addon` is still Maya-specific), redemption changes, reward eligibility rules, the campaign builder (its drafts are still separate from the campaign versions), editing campaigns other than the recovery campaign (`unlock`) in the UI, new page types.
+- **Known limits:** seller-wide aggregates (`DEMO.agg`) and the drilldown's progress buckets measure against the *current* campaign terms, while each person's own progress and rewards use their enrolled terms. Changing a live campaign's qualifying activity affects how aggregates count sales maturity. Identities are keyed by checkout email only. Reward ids are positional, so `S.fulfilled` marks can move when new activity is added (pre-existing).
+- **Continuation checkpoint:** none needed; the scope is complete. Next logical step (a later Play): connect the campaign builder to the version store and move the reward-coupon checkout onto identities and enrollments.
+
+## Commercial decisions recorded for future phases (not implemented)
+
+Stated by the Head Coach; none of this is built yet.
+
+- Affiliates earn commission on the **entire attributed funnel**: order bumps, upsells and downsells. This is standard behavior, not a seller opt-in.
+- Affiliates and viral participants are **separate promotion roles** for the same offer.
+- Viral campaigns may reward **qualified traffic, verified email referrals or verified sales**. Traffic qualification requirements are **seller configurable**.
+- Affiliates **control their own bridge page publishing** without seller preapproval.
+- **Affiliate bonus delivery is approved.**
+- **Affiliate commissions and viral participant rewards are separate compensation systems** (latest clarification). An affiliate does **not** receive inherited commissions from later purchases generated through a customer's viral reward link; the participant receives their configured viral reward. Inherited commission sharing may be explored later but is **not approved** for implementation. Existing direct affiliate and sponsor commission arrangements are separate from this decision. No commission functionality was added.
+- **Affiliate purchase conversion pixels are deferred.**
+- The initial funnel supports **one bump, one upsell and one downsell**.
+
+A connected, zero-dependency static prototype exploring DistroBooth's next product layer alongside the existing `site/` demo:
+
+1. **Viral Engine 2.0 (Seller & Participant)** — verified-first distribution command center, filterable leaderboards (with public participant preview), multi-mechanic campaign builder (`traffic`, `email`, `sales`, `points`), rewards & `$0`-order/coupon fulfillment, fraud/policy review queue, and a seller-branded mobile-first participant experience with passwordless return (one-time magic link + passkey).
+2. **Checkout & Declined Order-Bump Recovery** — unticked-by-default order bumps, receipt-first confirmation, and an optional free referral path to earn a declined add-on without pressure or undisclosed charges.
+3. **Hosted Sales Page Studio & Bullet Import** — section-based long-form page editor with inline checkout anywhere in the flow, CSS container-query desktop/phone layouts, optional marketplace listing sync, and a bring-your-own-assistant marketing bullet importer (`bullets/v1` JSON or plain/Markdown lists).
+4. **Hosted vs. External Tracking & Modular Onboarding** — honest signal comparison across hosted pages, tagged external pages, and link-only setups (including Safari ITP, content-blocker, link-preview bot, and unattributed-traffic boundaries), plus component-detection onboarding.
+
+## Non-interference & safety boundaries
+
+- **Existing demo untouched:** `site/`, `tests/`, `tools/`, `docs/` and the original V2 prototype are unmodified. Links from the prototype to the existing demo (`../../site/index.html`) open in a new tab when served from the `distrobooth-main` root.
+- **Isolated browser state:** Prototype state persists only under `localStorage["distrobooth.proto.pbbf.v1"]` (with in-memory fallback) and never reads or mutates `marketplace.lab.v2`. Use **Reset** (two-click confirm) in the top bar to restore the initial state.
+- **100% fictional & offline:** Every person, order, email, click, and reward is generated deterministically in `js/data.js` from a fixed seed (`0x5eed1216`, anchored to `2026-12-16` UTC). Zero network calls, third-party fonts, external images, payments, emails, or live tracking occur.
+- **Unfound skill file surfaced plainly:** Step 1 of the Studio's **Import bullets** modal explicitly notes that the original marketing bullet-point skill file was not present in this repository rather than inventing its contents.
+
+## Run locally
+
+Serve from `distrobooth-main/` so both the new prototype and links to `../../site/index.html` work on the same loopback server:
+
+```sh
+cd distrobooth-main
+python3 -m http.server 8080 --bind 127.0.0.1
+```
+
+Then open:
+
+- Prototype map: `http://127.0.0.1:8080/prototype/page-builder-bridge-funnels/`
+- Existing demo: `http://127.0.0.1:8080/site/`
+
+You can also open `prototype/page-builder-bridge-funnels/index.html` directly in a modern desktop or mobile browser (`?embed=1` mobile frame preview works best over `http://127.0.0.1`).
+
+## Key routes
+
+| Persona | Route | Purpose |
+| --- | --- | --- |
+| Map | `#/hub` | Overview, guided 11-step walkthrough, reality-label legend |
+| Seller | `#/seller/command` | Verified vs. raw distribution gate, Sankey flow / mobile waterfall, daily trends, source conversion, next best actions |
+| Seller | `#/seller/leaderboard` | Ranked by verified visitors/emails/sales, filterable by range/campaign/source, plus `?view=public` preview |
+| Seller | `#/seller/campaigns` · `#/seller/campaign/:id` | Campaign cards, tier unlock histogram, participant table, nudge simulation |
+| Seller | `#/seller/builder` | 6-step campaign configurator with live mini-phone participant preview and cost heuristic |
+| Seller | `#/seller/rewards` · `#/seller/review` | Reward liability/fulfillment states and held-activity review queue |
+| Seller | `#/seller/studio` | Section editor, drag-and-drop reorder, theme & mobile layout controls, bullet importer, publish flow |
+| Seller | `#/seller/recovery` | Order-bump and declined-bump referral recovery configurator with live thank-you preview |
+| Seller | `#/seller/tracking` · `#/seller/setup` | Hosted vs. external signal matrix, attribution conflict rules, privacy limits, modular onboarding |
+| Buyer | `#/shop` · `#/shop/:id` | Discovery with share-to-earn tags, shopping/promoting mode switch, inline listing checkout |
+| Buyer | `#/page/cutroom` · `#/thanks/:orderId` · `#/checkout/addon` | Published hosted sales page, receipt-first bump recovery, and reward-coupon add-on checkout |
+| Participant | `#/p/home` · `#/p/campaign/:id` · `#/p/rewards` · `#/p/share` · `#/p/activity` · `#/p/leaderboard` · `#/p/access` · `#/p/settings` | Maya Okafor's mobile-first dashboard, interactive activity simulator, coupon/free-product claiming, source-tagged share kit, and magic-link/passkey return |
+
+## Data visualization palettes & accessibility
+
+- **Categorical sources (`DEMO.SOURCES`):** `#338ced` (Direct message), `#e76624` (Email), `#00a888` (Community), `#d28e05` (Social post), `#e24d8b` (QR / in person) — five distinct dark-surface categorical slots.
+- **Ordinal progression (`RAMP`):** `#8a4433` → `#b04f33` → `#d2603a` → `#e88466` → `#f4b19c` (single-hue terracotta ramp aligned with `--accent: #d54224`), paired with `#6f747b` (`GRAY`) for raw/unverified baselines.
+- **Accessible alternatives:** Every primary chart includes an expandable **Table view** (`<details class="tv">`), keyboard-focusable tooltips (`data-tip`), `prefers-reduced-motion` support, and responsive layouts down to `320px`.
