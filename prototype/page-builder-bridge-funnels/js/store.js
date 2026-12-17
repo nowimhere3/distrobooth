@@ -22,6 +22,7 @@ function offerOf(p) {
 /* ---------- checkout sessions (one per product/offer) ---------- */
 const ENT = () => {
   const e = S.ent || (S.ent = {sessions: {}, orders: [], post: {}, seq: 0});
+  if (!e.redemptions) e.redemptions = {};   // stable reward id -> {orderId, identityId, at, discountCents}
   e.orders.forEach(o => Object.isFrozen(o) || deepFreeze(o));   // saved orders are re-frozen after a reload
   return e;
 };
@@ -71,3 +72,45 @@ function placeOrder(p) {
 const orderById = id => ENT().orders.find(o => o.id === id) || null;
 const latestOrder = () => { const o = ENT().orders; return o[o.length - 1] || null; };
 const postOf = id => ENT().post[id] || (ENT().post[id] = {joined: false, declined: false, bought: false});
+
+/* ---------- reward-coupon redemption (Studio Pack coupon from the recovery campaign) ---------- */
+// The code a participant sees for a reward. Seeded rewards may carry their own code (Maya's story).
+const rewardCode = w => {
+  const ident = identityList().find(i => i.person === w.p), c = DEMO.CAMPAIGNS[w.c];
+  return w.code || ((ident?.code || 'P' + w.p) + '-' + c.id.toUpperCase().slice(0, 5) + '-' + (w.tier + 1) * 7);
+};
+// Is this reward redeemable by this participant right now? Terms come from the participant's own enrollment.
+function redeemCheck(rewardId, ident) {
+  const w = DEMO.REWARDS.find(x => x.id === rewardId);
+  if (!w) return {ok: false, why: 'unknown', msg: 'We can’t find that reward.'};
+  if (w.p !== ident.person) return {ok: false, why: 'other', msg: 'This reward belongs to another participant. Switch to the right account to use it.'};
+  const red = ENT().redemptions[w.id];
+  if (red || rewardStatus(w) === 'redeemed') return {ok: false, why: 'redeemed', orderId: red?.orderId || null, msg: 'This reward has already been redeemed.'};
+  const c = DEMO.CAMPAIGNS[w.c], en = enrollmentOf(ident.id, c.id), tier = en?.terms.tiers[w.tier];
+  if (c.id !== 'unlock' || !en || !tier || !/coupon/i.test(tier.kind)) return {ok: false, why: 'terms', msg: 'This reward isn’t a Studio Pack coupon under your campaign terms.'};
+  if (pStatus(w) !== 'ready') return {ok: false, why: 'not-ready', msg: 'This reward isn’t ready to use yet.'};
+  return {ok: true, w, en, tier, code: rewardCode(w)};
+}
+function rewardQuote(chk) {
+  const o = offerOf(product('cutroom')), base = o.bump.cents, pct = chk.en.terms.recovery?.halfPct ?? 50, off = Math.round(base * pct / 100);
+  return {lines: [{key: 'addon', label: o.bump.name + ' add-on', cents: base}], base, off, total: base - off, note: `Reward ${chk.code} · ${pct}% off the ${o.bump.name}`, bumpName: o.bump.name, offerId: o.bump.id};
+}
+// Creates the simulated order, records the redemption against the stable reward id, marks the reward redeemed. Re-checks first.
+function redeemReward(rewardId, ident) {
+  const chk = redeemCheck(rewardId, ident);
+  if (!chk.ok) return {ok: false, chk};
+  const e = ENT(), q = rewardQuote(chk);
+  e.seq++;
+  const order = deepFreeze({
+    id: 'KS-' + (10480 + e.seq), at: Date.now(), test: true, status: 'simulated', kind: 'reward-addon',
+    productId: 'cutroom', productName: q.bumpName, offerId: q.offerId, plan: 'once', planLabel: 'Add-on',
+    lines: q.lines.map(l => ({...l})), discountCents: q.off, couponNote: q.note, totalCents: q.total,
+    email: ident.rawEmail, hasBump: false, bumpName: null, bumpOfferCents: 0,
+    reward: {id: chk.w.id, code: chk.code, campaignId: 'unlock', versionNo: chk.en.versionNo}, parentOrderId: chk.en.sourceOrderId || null,
+  });
+  e.orders.push(order);
+  e.post[order.id] = {joined: false, declined: false, bought: false};
+  e.redemptions[chk.w.id] = {orderId: order.id, identityId: ident.id, at: Date.now(), discountCents: q.off};
+  S.fulfilled[chk.w.id] = 'redeemed';
+  return {ok: true, order};
+}

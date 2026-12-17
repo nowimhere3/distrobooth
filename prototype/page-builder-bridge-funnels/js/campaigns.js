@@ -5,23 +5,26 @@
 route('seller/campaigns', () => {
   const f = {...S.filters, campaign: 'all'};
   const A = DEMO.agg(f);
-  const drafts = S.drafts || [];
+  const drafts = Object.values(CMP()).filter(r => r.created && !r.published);   // campaigns saved from the builder but not launched
   const card = (c, i) => {
     const b = A.byC[i], rw = rewardsIn({...f, campaign: c.id});
     const members = DEMO.PEOPLE.filter(p => p.joined[c.id] != null);
-    const unlockedBy = c.tiers.map(t => members.filter(p => DEMO.progress(p.idx, c.id).metric >= t.at).length);
-    const metric = c.mechanic === 'traffic' ? b.qual : c.mechanic === 'email' ? b.ev : c.mechanic === 'sales' ? b.salesOk : b.points;
+    // every participant is measured against the terms they enrolled under, not today's published thresholds
+    const prs = members.map(p => ({pr: DEMO.progress(p.idx, c.id), v: enrollmentFor(p.idx, c.id)?.versionNo}));
+    const unlockedBy = c.tiers.map((t, k) => prs.filter(x => x.pr.c.tiers[k] && x.pr.metric >= x.pr.c.tiers[k].at).length);
+    const metric = b.m, mixed = new Set(prs.map(x => x.pr.c.mechanic)).size > 1, older = prs.filter(x => x.v !== campRec(c.id).published).length;
     return `<a class="camp" href="#/seller/campaign/${c.id}">
       <div class="camp-h">${status(c.status)}${mech(c.mechanic)}<span class="grow"></span>${CH.spark(sliceDays(c.id, f))}</div>
       <h3>${esc(c.name)}</h3><p class="muted sm">${esc(c.origin)} · ${esc(c.join)}</p>
-      <div class="camp-n"><div><b>${F.n(metric)}</b><small>${esc(c.unitShort)} · ${S.filters.range === 'all' ? 'all time' : S.filters.range + ' days'}</small></div><div><b>${F.n(members.length)}</b><small>participants</small></div><div><b>${F.n(rw.filter(w => OUTSTANDING.includes(rewardStatus(w))).length)}</b><small>rewards outstanding</small></div></div>
+      <div class="camp-n"><div><b>${F.n(metric)}</b><small>${esc(mixed ? 'mixed activity' : c.unitShort)} · ${S.filters.range === 'all' ? 'all time' : S.filters.range + ' days'}</small></div><div><b>${F.n(members.length)}</b><small>participants</small></div><div><b>${F.n(rw.filter(w => OUTSTANDING.includes(rewardStatus(w))).length)}</b><small>rewards outstanding</small></div></div>
       <div class="tiers">${c.tiers.map((t, k) => `<div class="tier"><span class="tier-at">${F.n(t.at)}</span><span class="grow">${esc(t.label)}</span><small>${unlockedBy[k]} unlocked</small></div>`).join('')}</div>
+      ${older ? `<p class="muted sm">${older} participant${older === 1 ? ' is' : 's are'} on earlier terms. Their progress counts against the terms they joined under.</p>` : ''}
     </a>`;
   };
   const html = sellerShell('seller/campaigns', 'Campaigns', `
     ${filterBar({showType: false})}
     <div class="camps">${DEMO.CAMPAIGNS.map(card).join('')}
-      ${drafts.map((d, i) => `<a class="camp draft" href="#/seller/builder/${i}"><div class="camp-h">${status('draft')}${mech(d.mechanic)}</div><h3>${esc(d.name)}</h3><p class="muted sm">Saved in this browser only · not launched</p><div class="tiers">${d.tiers.map(t => `<div class="tier"><span class="tier-at">${F.n(t.at)}</span><span class="grow">${esc(t.label)}</span></div>`).join('')}</div></a>`).join('')}
+      ${drafts.map(r => { const d = r.draft; return `<a class="camp draft" href="#/seller/builder/${r.id}"><div class="camp-h">${status('draft')}${mech(d.mechanic)}</div><h3>${esc(d.name)}</h3><p class="muted sm">Saved in this browser only · not launched</p><div class="tiers">${d.tiers.map(t => `<div class="tier"><span class="tier-at">${F.n(t.at)}</span><span class="grow">${esc(t.label)}</span></div>`).join('')}</div></a>`; }).join('')}
       <a class="camp new" href="#/seller/builder">${icon('plus', 28)}<b>New campaign</b><small>Traffic, email, sales or points</small></a>
     </div>
     <section class="card"><div class="card-h"><h2>${icon('layers', 17)} Start from a template</h2>${cap('new')}</div>
@@ -42,21 +45,30 @@ route('seller/campaign/:id', id => {
   const A = DEMO.agg(f), B = DEMO.agg(f, 1), t = A.total, p = B.total;
   const members = DEMO.PEOPLE.filter(P => P.joined[c.id] != null).map(P => ({P, pr: DEMO.progress(P.idx, c.id)})).sort((x, y) => y.pr.metric - x.pr.metric);
   const rw = rewardsIn(f);
-  // progress distribution buckets relative to the tiers
-  const [t1, t2] = [c.tiers[0].at, c.tiers[1]?.at];
-  const cuts = t1 >= 6 ? [0, Math.ceil(t1 / 3), Math.ceil(2 * t1 / 3), t1] : [0, 1, t1];
-  const edges = [...cuts, ...(t2 ? [Math.ceil((t1 + t2) / 2), t2] : []), Infinity];
-  const buckets = [];
-  for (let i = 0; i < edges.length - 1; i++) {
-    const lo = edges[i], hi = edges[i + 1];
-    const near = hi === t1 || hi === t2;
-    const n = members.filter(m => m.pr.metric >= lo && m.pr.metric < hi).length;
-    buckets.push({label: hi === Infinity ? F.n(lo) + '+' : lo === hi - 1 ? F.n(lo) : F.n(lo) + '–' + F.n(hi - 1), value: n, color: lo >= t1 ? RAMP[4] : near ? RAMP[3] : RAMP[1], tipLabel: 'participants at ' + (hi === Infinity ? F.n(lo) + '+' : F.n(lo) + '–' + F.n(hi - 1)) + ' ' + c.unitShort + (near ? ' · close to a reward' : lo >= t1 ? ' · reward unlocked' : '')});
-  }
+  // Progress buckets are drawn against the terms each participant enrolled under, one group per terms version.
+  for (const m of members) m.v = enrollmentFor(m.P.idx, c.id)?.versionNo ?? 1;
+  const vers = [...new Set(members.map(m => m.v))].sort((x, y) => y - x);
+  const bucketsFor = mem => {
+    const tiers = mem.length ? mem[0].pr.c.tiers : c.tiers, unit = mem.length ? mem[0].pr.c.unitShort : c.unitShort;
+    const [t1, t2] = [tiers[0].at, tiers[1]?.at];
+    const cuts = t1 >= 6 ? [0, Math.ceil(t1 / 3), Math.ceil(2 * t1 / 3), t1] : [0, 1, t1];
+    const edges = [...cuts, ...(t2 ? [Math.ceil((t1 + t2) / 2), t2] : []), Infinity];
+    const out = [];
+    for (let i = 0; i < edges.length - 1; i++) {
+      const lo = edges[i], hi = edges[i + 1];
+      const near = hi === t1 || hi === t2;
+      const n = mem.filter(m => m.pr.metric >= lo && m.pr.metric < hi).length;
+      out.push({label: hi === Infinity ? F.n(lo) + '+' : lo === hi - 1 ? F.n(lo) : F.n(lo) + '–' + F.n(hi - 1), value: n, color: lo >= t1 ? RAMP[4] : near ? RAMP[3] : RAMP[1], tipLabel: 'participants at ' + (hi === Infinity ? F.n(lo) + '+' : F.n(lo) + '–' + F.n(hi - 1)) + ' ' + unit + (near ? ' · close to a reward' : lo >= t1 ? ' · reward unlocked' : '')});
+    }
+    return out;
+  };
+  const distBlock = (id, mem) => { const bk = bucketsFor(mem); return tableToggle(id, CH.columns(bk), CH.table(['Progress', 'Participants'], bk.map(b => [b.label, F.n(b.value)]))); };
+  const legendOf = tiers => `<div class="ladder-legend">${tiers.map(tr => `<span>${icon('gift', 13)} <b>${F.n(tr.at)}</b> ${esc(tr.label)}</span>`).join('')}</div>`;
+  const mixedMech = new Set(members.map(m => m.pr.c.mechanic)).size > 1;
   const nearN = members.filter(m => m.pr.next && m.pr.remaining <= Math.max(2, Math.ceil(m.pr.next.at * .15))).length;
   const key = DEMO.MECHANICS[c.mechanic].metric;
   const html = sellerShell('seller/campaigns', `<span class="crumb">${a('seller/campaigns', 'Campaigns')} /</span> ${esc(c.name)}`, `
-    <div class="camp-meta">${status(c.status)}<span title="Existing participants keep the terms they joined under">${icon('layers', 14)} Terms v${campRec(c.id).published}</span>${mech(c.mechanic)}<span>${icon('mega', 14)} ${esc(c.origin)}</span><span>${icon('users', 14)} ${esc(c.join)}</span><span>${icon('globe', 14)} ${esc(c.destination)}</span><span>${icon('trophy', 14)} Leaderboard ${c.leaderboard ? 'on' : 'off'}</span></div>
+    <div class="camp-meta">${status(c.status)}<span title="Existing participants keep the terms they joined under">${icon('layers', 14)} Terms v${campRec(c.id).published}</span>${mech(c.mechanic)}<span>${icon('mega', 14)} ${esc(c.origin)}</span><span>${icon('users', 14)} ${esc(c.join)}</span>${vers.length > 1 ? `<span title="Each participant is measured against the terms version they joined under">${icon('layers', 14)} Participants on terms ${vers.map(v => 'v' + v + ' (' + members.filter(m => m.v === v).length + ')').join(' · ')}</span>` : ''}<span>${icon('globe', 14)} ${esc(c.destination)}</span><span>${icon('trophy', 14)} Leaderboard ${c.leaderboard ? 'on' : 'off'}</span></div>
     ${filterBar({showType: false})}
     <div class="tiles">
       ${tile({label: 'Qualified visitors', ic: 'eye', value: F.n(t.qual), delta: F.delta(t.qual, p.qual), sub: F.n(t.raw) + ' raw clicks', spark: sparkOf(A.byD, 'qual')})}
@@ -66,23 +78,22 @@ route('seller/campaign/:id', id => {
       ${tile({label: 'Rewards unlocked', ic: 'gift', value: F.n(rw.length), sub: F.usd(rw.reduce((s, w) => s + w.value, 0)) + ' value · ' + rw.filter(w => OUTSTANDING.includes(rewardStatus(w))).length + ' outstanding'})}
     </div>
     <div class="grid-2">
-      <section class="card"><div class="card-h"><h2>${icon('users', 17)} Where participants stand</h2><span class="muted">lifetime ${esc(c.unitShort)}</span></div>
-        ${tableToggle('dist', CH.columns(buckets), CH.table(['Progress', 'Participants'], buckets.map(b => [b.label, F.n(b.value)])))}
-        <div class="ladder-legend">${c.tiers.map(tr => `<span>${icon('gift', 13)} <b>${F.n(tr.at)}</b> ${esc(tr.label)}</span>`).join('')}</div>
+      <section class="card"><div class="card-h"><h2>${icon('users', 17)} Where participants stand</h2><span class="muted">lifetime ${esc(mixedMech ? 'progress' : c.unitShort)}</span></div>
+        ${vers.length > 1 ? vers.map(v => { const mem = members.filter(m => m.v === v); return `<h3 class="vh">Terms v${v}${v === campRec(c.id).published ? ' (current)' : ''} · ${mem.length} participant${mem.length === 1 ? '' : 's'}</h3>${distBlock('dist' + v, mem)}${legendOf(mem[0].pr.c.tiers)}`; }).join('') : `${distBlock('dist', members)}${legendOf(members.length ? members[0].pr.c.tiers : c.tiers)}`}
         <div class="nba"><div class="nba-i">${icon('hand', 18)}<p><b>${nearN} participants are close to a reward.</b> They need 15% or less of the next threshold.</p>${btn('nudge', 'Nudge them (simulated)', 'b-ghost b-sm', nearN)}</div></div>
       </section>
       <section class="card"><div class="card-h"><h2>${icon('share', 17)} Verification waterfall</h2></div>${CH.waterfall(t)}</section>
     </div>
     <section class="card flush"><div class="card-h pad"><h2>${icon('trophy', 17)} Participants</h2><span class="muted">${members.length} enrolled · lifetime progress</span></div>
       <div class="tbl-scroll"><table class="tbl">
-        <thead><tr><th>#</th><th>Participant</th><th>Progress to next reward</th><th class="num">${esc(DEMO.MECHANICS[c.mechanic].short)}</th><th class="num">Pending</th><th class="num">Rejected</th><th>Rewards</th></tr></thead>
+        <thead><tr><th>#</th><th>Participant</th><th>Progress to next reward</th><th class="num">${esc(mixedMech ? 'Progress' : DEMO.MECHANICS[c.mechanic].short)}</th><th class="num">Pending</th><th class="num">Rejected</th><th>Rewards</th></tr></thead>
         <tbody>${members.slice(0, 30).map((m, i) => `<tr class="rowlink" data-act="go" data-v="seller/participant/${m.P.idx}" tabindex="0"><td><span class="rk">${i + 1}</span></td>
-          <td><div class="who">${avatar(m.P, 28)}<b>${esc(m.P.name)}</b>${m.P.flagged ? `<span class="flag">${icon('alert', 12)}</span>` : ''}</div></td>
-          <td class="w-ladder">${ladder(c, m.pr.metric)}<small>${m.pr.next ? F.n(m.pr.remaining) + ' more for ' + esc(m.pr.next.label) : 'All tiers unlocked'}</small></td>
+          <td><div class="who">${avatar(m.P, 28)}<b>${esc(m.P.name)}</b>${m.P.flagged ? `<span class="flag">${icon('alert', 12)}</span>` : ''}${vers.length > 1 ? `<small class="muted">terms v${m.v}</small>` : ''}</div></td>
+          <td class="w-ladder">${ladder(m.pr.c, m.pr.metric)}<small>${m.pr.next ? F.n(m.pr.remaining) + ' more for ' + esc(m.pr.next.label) : 'All tiers unlocked'}</small></td>
           <td class="num"><b>${F.n(m.pr.metric)}</b></td><td class="num">${m.pr.pending || '–'}</td><td class="num">${m.pr.rejected || '–'}</td>
           <td>${m.pr.unlocked.map(u => status('rewarded', u.label)).join(' ') || '<span class="muted">–</span>'}</td></tr>`).join('')}</tbody></table></div>
     </section>
-    <section class="card"><div class="card-h"><h2>${icon('sliders', 17)} Configuration</h2>${a('seller/builder?from=' + c.id, icon('edit', 14) + ' Edit as new version', 'btn b-ghost b-sm')}</div>
+    <section class="card"><div class="card-h"><h2>${icon('sliders', 17)} Configuration</h2>${a('seller/builder/' + c.id, icon('edit', 14) + ' Edit as new version', 'btn b-ghost b-sm')}</div>
       <div class="cfg">
         <div><small>Qualifying activity</small><b>${esc(DEMO.MECHANICS[c.mechanic].name)}</b></div>
         <div><small>Who can join</small><b>${esc(c.join)}</b></div>
@@ -92,6 +103,7 @@ route('seller/campaign/:id', id => {
         <div><small>Sales</small><b>${c.mechanic === 'sales' ? 'Count after the 14-day refund window · self-purchases excluded' : 'Tracked · not reward-qualifying'}</b></div>
         <div><small>Fulfillment</small><b>Coupons auto-issued · free products delivered as $0 orders · over $100 held for approval</b></div>
         <div><small>Edits</small><b>Live campaigns snapshot their rules. Edits apply to new participants only.</b></div>
+        ${termsState(c.id) === 'changes' ? `<div><small>Draft</small><b>Unpublished changes · ${a('seller/builder/' + c.id, 'continue editing')}</b></div>` : ''}
       </div>
     </section>`, {sub: 'Campaign drilldown', actions: `${a('p/campaign/' + c.id, icon('phone', 15) + ' Participant view', 'btn b-ghost')}${btn('copy', icon('link', 15) + ' Copy join link', 'b-ghost', 'https://kite.distrobooth.example/join/' + c.id)}`});
   return {title: c.name, html};
@@ -116,17 +128,21 @@ const builderDefault = (m = 'email') => ({
   rules: {engaged: 8, window: 30, optin: true, disposable: true, refund: 14, cap: 40, review: 100, stack: false},
   destination: 'hosted', leaderboard: m !== 'sales', display: 'first-initial', disclose: true, ends: '',
 });
-function B() { if (!S.builder) S.builder = builderDefault(); return S.builder; }
-route('seller/builder(?:/(\\d+))?', (draftIdx) => {
-  const from = CURRENT.q.get('from');
-  if (draftIdx != null && S.drafts?.[+draftIdx] && S.builderFrom !== 'd' + draftIdx) { S.builder = JSON.parse(JSON.stringify(S.drafts[+draftIdx])); S.builderFrom = 'd' + draftIdx; }
-  if (from && S.builderFrom !== from) { const c = campaign(from); S.builder = {...builderDefault(c.mechanic), name: c.name + ' · v2'}; S.builderFrom = from; }
-  const b = B(), info = MECH_INFO[b.mechanic];
+/* The builder edits the campaign DRAFT in the version store (versions.js). A brand-new campaign is held in S.builder
+   only until it is first saved or launched, at which point it becomes a campaign record with its own draft and versions. */
+const builderRec = () => (S.builderCid && campRec(S.builderCid)) || null;
+function B() { const rec = builderRec(); if (rec) return formOf(rec.id); if (!S.builder) S.builder = builderDefault(); return S.builder; }
+function putB(b) { const rec = builderRec(); if (rec) writeDraft(rec.id, b); else S.builder = b; save(); }
+route('seller/builder(?:/([\\w-]+))?', (cid) => {
+  cid = cid || CURRENT.q.get('from');   // ?from=<id> is the older link form
+  S.builderCid = cid && campRec(cid) ? cid : null;
+  const rec = builderRec(), b = B(), info = MECH_INFO[b.mechanic];
   const sec = (n, title, body, k = 'new') => `<section class="card bsec" id="bs${n}"><div class="card-h"><span class="bnum">${n}</span><h2>${title}</h2>${cap(k)}</div>${body}</section>`;
-  const html = sellerShell('seller/campaigns', `<span class="crumb">${a('seller/campaigns', 'Campaigns')} /</span> New campaign`, `
+  const html = sellerShell('seller/campaigns', `<span class="crumb">${a('seller/campaigns', 'Campaigns')} /</span> ${rec ? esc(b.name) : 'New campaign'}`, `
     <div class="builder">
       <div class="b-main">
-        <section class="card"><label class="fld big"><span>Campaign name</span><input value="${esc(b.name)}" data-on="b-text" data-k="name" maxlength="60"></label></section>
+        <section class="card"><label class="fld big"><span>Campaign name</span><input value="${esc(b.name)}" data-on="b-text" data-k="name" maxlength="60"></label>
+          ${rec && rec.published ? `<p class="note">${icon('layers', 15)} Editing the draft of a live campaign (current terms v${rec.published}${termsState(rec.id) === 'changes' ? ' · unpublished changes' : ''}). Publishing creates v${rec.versions.reduce((m, v) => Math.max(m, v.no), 0) + 1} for new participants. Everyone already enrolled keeps the terms they joined under.</p>` : rec ? `<p class="note">${icon('layers', 15)} Draft campaign. It becomes a campaign, with its own terms v1, when you launch it.</p>` : ''}</section>
         ${sec(1, 'What should count?', `<div class="mechs">${Object.entries(MECH_INFO).map(([m, x]) => `<button type="button" class="mechcard ${b.mechanic === m ? 'on' : ''}" data-act="b-mech" data-v="${m}" aria-pressed="${b.mechanic === m}">${mech(m)}<b>${x.t}</b><small>${x.d}</small></button>`).join('')}</div>
           <p class="note">${icon('info', 15)} ${esc(info.warn)}</p>
           ${b.mechanic === 'points' ? `<div class="pts">${[['visit', 'Per qualified visitor'], ['email', 'Per verified email'], ['sale', 'Per eligible sale']].map(([k, l]) => `<label class="fld"><span>${l}</span><input type="number" min="0" max="100" value="${b.points[k]}" data-on="b-num" data-k="points.${k}"></label>`).join('')}</div>` : ''}`, b.mechanic === 'email' ? 'extends' : 'new')}
@@ -159,11 +175,11 @@ route('seller/builder(?:/(\\d+))?', (draftIdx) => {
           ${b.leaderboard ? `<div class="rules"><label class="fld"><span>Public names</span><select data-on="b-sel" data-k="display">${[['first-initial', 'First name + last initial (Maya O.)'], ['handle', 'Participant-chosen handle'], ['anon', 'Anonymous ranks only']].map(([k, l]) => `<option value="${k}" ${b.display === k ? 'selected' : ''}>${l}</option>`).join('')}</select></label></div>
           <p class="note">${icon('info', 15)} Participants can always hide themselves. Prize contests for top ranks may need official rules; review with counsel before offering them.</p>` : ''}`)}
         ${sec(6, 'Review and launch', `<div class="cfg">${builderSummary(b)}</div>
-          <div class="row-a">${btn('b-save', icon('download', 15) + ' Save draft', 'b-ghost')}${btn('b-launch', icon('bolt', 15) + ' Launch campaign (simulated)', 'b-primary')}</div>`)}
+          <div class="row-a">${btn('b-save', icon('download', 15) + ' Save draft', 'b-ghost')}${rec && rec.published && termsState(rec.id) === 'changes' ? btn('b-discard', icon('refresh', 15) + ' Discard draft changes', 'b-ghost') : ''}${btn('b-launch', icon('bolt', 15) + (rec && rec.published ? ' Publish as new version' : ' Launch campaign'), 'b-primary')}</div>`)}
       </div>
       <aside class="b-side"><div class="b-sticky"><div class="eyebrow">Live participant preview</div><div id="bprev">${builderPreview(b)}</div>
         <div class="cost">${costEstimate(b)}</div></div></aside>
-    </div>`, {sub: 'Configure mechanics, rewards, rules, sharing and leaderboard', actions: btn('b-reset', icon('refresh', 14) + ' Start over', 'b-ghost')});
+    </div>`, {sub: 'Configure mechanics, rewards, rules, sharing and leaderboard', actions: btn('b-reset', icon('refresh', 14) + (rec && rec.published ? ' Reset to published' : ' Start over'), 'b-ghost')});
   return {title: 'Campaign builder', html};
 });
 function builderSummary(b) {
@@ -188,31 +204,42 @@ function builderPreview(b) {
 }
 function costEstimate(b) {
   // A deliberately simple, labeled heuristic. Not a forecast.
-  const value = t => t.kind === 'coupon' ? 10 : t.kind === 'fixed' ? 10 : t.kind === 'credit' ? 10 : t.kind === 'upgrade' ? 20 : 15;
+  const value = t => TIER_VALUE[t.kind] ?? 15;
   const rate = {traffic: [.42, .14], email: [.35, .16], sales: [.3, .06], points: [.3, .1]}[b.mechanic];
   const per100 = b.tiers.reduce((s, t, i) => s + 100 * (rate[i] ?? .04) * value(t), 0);
   return `<b>${icon('dollar', 14)} Rough reward cost</b><p>About ${F.usd(per100)} per 100 participants, based on Kite Studio’s past unlock rates. Digital rewards cost margin, not cash. Treat as a planning hint, not a forecast.</p>`;
 }
 function setPath(obj, path, val) { const k = path.split('.'); let o = obj; while (k.length > 1) o = o[k.shift()]; o[k[0]] = val; }
 function getPath(obj, path) { return path.split('.').reduce((o, k) => o?.[k], obj); }
-ON.input['b-text'] = el => { setPath(B(), el.dataset.k, el.value); save(); const p = $('#bprev'); if (p) p.innerHTML = builderPreview(B()); };
-ON.change['b-num'] = el => { const v = Math.max(0, Math.round(Number(el.value) || 0)); setPath(B(), el.dataset.k, v); if (el.dataset.k.startsWith('tiers')) B().tiers.sort((x, y) => x.at - y.at); save(); render(); };
-ON.change['b-sel'] = el => { setPath(B(), el.dataset.k, el.value); save(); render(); };
+ON.input['b-text'] = el => { const b = B(); setPath(b, el.dataset.k, el.value); putB(b); const p = $('#bprev'); if (p) p.innerHTML = builderPreview(b); };
+ON.change['b-num'] = el => { const b = B(), v = Math.max(0, Math.round(Number(el.value) || 0)); setPath(b, el.dataset.k, v); if (el.dataset.k.startsWith('tiers')) b.tiers.sort((x, y) => x.at - y.at); putB(b); render(); };
+ON.change['b-sel'] = el => { const b = B(); setPath(b, el.dataset.k, el.value); putB(b); render(); };
 Object.assign(ACT, {
-  'b-mech': el => { const keep = B().name; S.builder = {...builderDefault(el.dataset.v)}; if (!/v2$|Sprint$|2027$|Race$/.test(keep)) S.builder.name = keep; save(); render(); },
-  'b-template': el => { S.builder = builderDefault(el.dataset.v); S.builderFrom = null; save(); go('seller/builder'); },
-  'b-tier-add': () => { const t = B().tiers, last = t[t.length - 1]; t.push({at: last.at * 2, kind: 'free', label: 'New reward'}); save(); render(); },
-  'b-tier-del': el => { B().tiers.splice(+el.dataset.v, 1); save(); render(); },
-  'b-flag': el => { setPath(B(), el.dataset.v, !getPath(B(), el.dataset.v)); save(); render(); },
-  'b-reset': () => { S.builder = builderDefault(); S.builderFrom = null; save(); render(); },
-  'b-save': () => { S.drafts = S.drafts || []; S.drafts.push(JSON.parse(JSON.stringify(B()))); save(); toast('Draft saved in this browser'); go('seller/campaigns'); },
+  'b-mech': el => { const old = B(), n = builderDefault(el.dataset.v); if (builderRec() || !/v2$|Sprint$|2027$|Race$/.test(old.name)) n.name = old.name; putB(n); render(); },
+  'b-template': el => { S.builder = builderDefault(el.dataset.v); S.builderCid = null; save(); go('seller/builder'); },
+  'b-tier-add': () => { const b = B(), last = b.tiers[b.tiers.length - 1]; b.tiers.push({at: last.at * 2, kind: 'free', label: 'New reward'}); putB(b); render(); },
+  'b-tier-del': el => { const b = B(); b.tiers.splice(+el.dataset.v, 1); putB(b); render(); },
+  'b-flag': el => { const b = B(); setPath(b, el.dataset.v, !getPath(b, el.dataset.v)); putB(b); render(); },
+  'b-reset': () => { const rec = builderRec(); if (rec && rec.published) discardTermDraft(rec.id); else putB(builderDefault()); save(); render(); },
+  'b-discard': () => { discardTermDraft(S.builderCid); save(); render(); toast('Draft changes discarded · published terms unchanged'); },
+  'b-save': () => { if (!builderRec()) { createCampaignDraft(B()); S.builder = null; } save(); toast('Draft saved in this browser'); go('seller/campaigns'); },
   'b-launch': () => {
-    const b = B();
-    if (b.tiers.some((t, i) => i && t.at <= b.tiers[i - 1].at)) { toast('Each tier needs a higher threshold than the one before'); return; }
-    openModal('Launch “' + esc(b.name) + '”?', `<p>In production this would snapshot these rules, create the join page and start accepting participants. In this prototype nothing is created.</p><div class="cfg">${builderSummary(b)}</div>`,
-      {foot: btn('close-modal', 'Keep editing', 'b-ghost') + btn('b-launched', 'Launch (simulated)', 'b-primary')});
+    const rec = builderRec(), b = B(), issues = termIssues(termsFromForm(b, rec ? rec.draft : {tiers: []}, rec ? rec.id : ''), rec ? rec.id : '');
+    if (issues.length) { toast(issues[0]); return; }
+    if (rec && rec.published && termsState(rec.id) === 'published') { toast('Nothing to publish · the draft matches the published terms'); return; }
+    const next = rec && rec.published ? rec.versions.reduce((m, v) => Math.max(m, v.no), 0) + 1 : 1;
+    openModal((next > 1 ? 'Publish terms v' + next + ' of “' : 'Launch “') + esc(b.name) + '”?', `<p>${next > 1 ? 'New participants will enroll under these terms. Participants already enrolled keep the terms they joined under, and their progress and rewards are not re-evaluated.' : 'This publishes terms v1 and adds the campaign to your campaign list and reporting.'} The prototype creates no live tracking, join page or payment.</p><div class="cfg">${builderSummary(b)}</div>`,
+      {foot: btn('close-modal', 'Keep editing', 'b-ghost') + btn('b-launched', next > 1 ? 'Publish v' + next : 'Launch', 'b-primary')});
   },
-  'b-launched': () => { closeModal(); S.drafts = S.drafts || []; S.drafts.push({...JSON.parse(JSON.stringify(B())), launched: true}); save(); toast('Campaign launch simulated · shown as a draft card'); go('seller/campaigns'); },
+  'b-launched': () => {
+    closeModal();
+    let cid = S.builderCid;
+    if (!builderRec()) { cid = createCampaignDraft(B()); S.builder = null; S.builderCid = cid; }
+    const r = publishTerms(cid);
+    if (!r.ok) { toast(r.issues[0]); return; }
+    projectCampaigns(); syncExtra(); save();
+    toast('Terms v' + r.no + ' published · applies to new participants only'); go('seller/campaign/' + cid);
+  },
 });
 
 /* =========================== REWARDS =========================== */

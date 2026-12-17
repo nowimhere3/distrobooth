@@ -100,9 +100,9 @@ route('p/rewards', () => {
 function rewardCard(w) {
   const c = DEMO.CAMPAIGNS[w.c], st = pStatus(w), pr = DEMO.progress(MYP(), c.id);
   const higher = c.tiers.find((t, ti) => ti > w.tier && t.at > c.tiers[w.tier].at && pr.metric < t.at);
-  const code = w.code || (activeIdentity().code + '-' + c.id.toUpperCase().slice(0, 5) + '-' + (w.tier + 1) * 7);
+  const code = rewardCode(w), red = ENT().redemptions[w.id];
   const revealed = S.participant.claimed[w.id] === 'revealed';
-  const ckHref = (c.id === 'unlock' ? 'checkout/addon?coupon=' : 'page/cutroom?coupon=') + encodeURIComponent(code);
+  const ckHref = c.id === 'unlock' ? 'checkout/addon?reward=' + encodeURIComponent(w.id) : 'page/cutroom?coupon=' + encodeURIComponent(code);
   let action = '';
   if (st === 'ready' && /coupon/i.test(w.kind)) action = revealed
     ? `<div class="code"><b>${esc(code)}</b>${btn('copy', icon('copy', 14) + ' Copy', 'b-soft b-sm', code)}</div>${a(ckHref, 'Use at checkout ' + icon('right', 14), 'btn b-brand full')}`
@@ -111,7 +111,7 @@ function rewardCard(w) {
   return `<article class="rcard rc-${st}">
     <div class="rc-h"><span class="rc-ic">${icon(/coupon/i.test(w.kind) ? 'ticket' : /credit/i.test(w.kind) ? 'dollar' : 'gift', 20)}</span><div class="grow"><b>${esc(w.label)}</b><small>${esc(c.name)} · unlocked ${DEMO.dayLabel(w.day)}</small></div>${status(st === 'ready' ? 'rewarded' : st === 'review' ? 'pending' : st === 'rejected' ? 'rejected' : 'redeemed', st === 'ready' ? 'Ready' : st === 'review' ? 'Being reviewed' : st === 'rejected' ? 'Not approved' : 'Redeemed')}</div>
     ${st === 'ready' && higher ? `<div class="rc-choice">${icon('info', 15)}<p><b>Use it now or keep going.</b> ${F.n(higher.at - pr.metric)} more ${unitOf(c, higher.at - pr.metric)} unlocks <b>${esc(higher.label)}</b>. Using this reward ends progress toward that one.</p></div>` : ''}
-    ${st === 'redeemed' ? `<p class="muted sm">${esc(w.note || 'Claimed · delivered to your account as a $0 order')}</p>` : ''}
+    ${st === 'redeemed' ? `<p class="muted sm">${red ? a('thanks/' + red.orderId, 'Redeemed on order ' + esc(red.orderId) + ' · ' + usdC(-red.discountCents) + ' off') : esc(w.note || 'Claimed · delivered to your account as a $0 order')}</p>` : ''}
     ${st === 'review' ? '<p class="muted sm">High-value rewards are checked by the seller before delivery. Usually within 2 business days.</p>' : ''}
     ${action}
   </article>`;

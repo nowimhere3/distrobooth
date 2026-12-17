@@ -274,8 +274,181 @@ const ok = (name, cond, extra = '') => results.push([cond ? 'PASS' : 'FAIL', nam
   ok('R: statuses and marks survive a reload unchanged', JSON.stringify(JSON.parse(await ev(`JSON.stringify(Object.fromEntries(DEMO.REWARDS.map(w=>[w.id,rewardStatus(w)])))`))) === JSON.stringify(after3));
   ok('R: legacy positional marks are dropped, not misapplied', await ev(`(()=>{S.fulfilled.rw3='redeemed';prepareState();return !('rw3' in S.fulfilled)})()`));
 
+  /* =============== Reward-coupon redemption =============== */
+  await fresh();
+  const addon = async q => { await hashTo('checkout/addon' + q); };
+  const cardTxt = () => txt('.th-card');
+  const statusSnap = () => ev(`JSON.stringify(Object.fromEntries(DEMO.REWARDS.map(w=>[w.id,rewardStatus(w)])))`);
+  await hashTo('p/rewards'); await ev(`ACT['p-reveal']({dataset:{v:'rw_p0_unlock_t0'}})`);
+  ok('D: Maya’s coupon links to checkout by its stable reward id', await ev(`!!document.querySelector('a[href*="checkout/addon?reward=rw_p0_unlock_t0"]')`));
+  await addon('?reward=rw_p0_unlock_t0');
+  ok('D: checkout quote for Maya’s coupon: $20.00 − $10.00 = $10.00 (integer cents)', /\$20\.00/.test(await cardTxt()) && /−\$10\.00/.test(await cardTxt()) && /Total\$10\.00/.test(await cardTxt()) && /Maya O\./.test(await cardTxt()), await cardTxt());
+  await addon('?coupon=MAYA-STUDIO-50');
+  ok('D: legacy ?coupon=CODE resolves to the active participant’s own reward', /Total\$10\.00/.test(await cardTxt()));
+  await addon('?coupon=NOPE');
+  ok('D: unknown code is rejected with no pay button', /can’t be used here/.test(await cardTxt()) && await ev(`!document.querySelector('[data-act=addon-pay]')`));
+  await addon('?reward=rw_p0_ambassador_t0');
+  ok('D: an already-redeemed reward is rejected', /already been redeemed/.test(await cardTxt()) && await ev(`!document.querySelector('[data-act=addon-pay]')`));
+  const otherId = await ev(`DEMO.REWARDS.find(w=>w.p!==0).id`);
+  await addon('?reward=' + otherId);
+  ok('D: another seeded participant’s reward is rejected for Maya', /belongs to another participant/.test(await cardTxt()) && await ev(`!document.querySelector('[data-act=addon-pay]')`));
+  ok('D: direct pay attempt on another participant’s reward is refused', await ev(`(()=>{const n=ENT().orders.length;ACT['addon-pay']({dataset:{v:${JSON.stringify(otherId)}}});return ENT().orders.length===n&&!ENT().redemptions[${JSON.stringify(otherId)}]})()`));
+  for (let i = 0; i < 3; i++) { await ev(`ACT.sim({dataset:{v:'signup'}})`); await ev(`ACT.sim({dataset:{v:'confirm'}})`); }
+  await addon('?reward=rw_p0_unlock_t1');
+  ok('D: a non-coupon reward (free product tier) is not redeemable here', /isn’t a Studio Pack coupon/.test(await cardTxt()) && await ev(`!document.querySelector('[data-act=addon-pay]')`));
+  const beforeSnap = await statusSnap();
+  await addon('?reward=rw_p0_unlock_t0');
+  await click('[data-act=addon-pay]'); await sleep(200);
+  const oid = await ev(`location.hash.split('/').pop()`);
+  ok('D: paying creates a simulated order and opens its receipt', /^KS-\d+$/.test(oid) && /Studio Pack added/.test(await txt('.th-receipt h1')));
+  ok('D: receipt lines, discount and total match the quote', /Studio Pack add-on · \$20\.00/.test(await txt('.th-items')) && /Discount · −\$10\.00/.test(await txt('.th-items')) && /\$10\.00/.test(await txt('.th-receipt p')) && /rw_p0_unlock_t0|MAYA-STUDIO-50/.test(await ev(`JSON.stringify(ENT().orders.at(-1).reward)`)));
+  ok('D: order is a frozen integer-cent snapshot tied to the reward', await ev(`(()=>{const o=orderById(${JSON.stringify(oid)});return Object.isFrozen(o)&&o.totalCents===1000&&o.discountCents===1000&&o.lines[0].cents===2000&&o.reward.id==='rw_p0_unlock_t0'&&o.test===true&&o.kind==='reward-addon'})()`));
+  ok('D: no recovery offer is shown on a reward receipt', await ev(`!document.querySelector('.recover')`));
+  ok('D: redemption persisted against the stable reward id and order', await ev(`ENT().redemptions['rw_p0_unlock_t0'].orderId===${JSON.stringify(oid)} && rewardStatus(DEMO.REWARDS.find(w=>w.id==='rw_p0_unlock_t0'))==='redeemed'`));
+  const afterPay = JSON.parse(await statusSnap()), beforeS = JSON.parse(beforeSnap);
+  ok('D: only that reward changed status; others untouched', Object.keys(beforeS).every(k => k === 'rw_p0_unlock_t0' ? afterPay[k] === 'redeemed' : afterPay[k] === beforeS[k]));
+  await addon('?reward=rw_p0_unlock_t0');
+  ok('D: duplicate redemption is blocked and links to the original receipt', /already been redeemed/.test(await cardTxt()) && await ev(`!!document.querySelector('a[href="#/thanks/${oid}"]')`));
+  ok('D: a second payment attempt creates no order', await ev(`(()=>{const n=ENT().orders.length;ACT['addon-pay']({dataset:{v:'rw_p0_unlock_t0'}});return ENT().orders.length===n})()`));
+  await hashTo('p/rewards');
+  ok('D: Maya’s rewards page shows the redemption with its order', new RegExp('Redeemed on order ' + oid).test(await txt('.rcard.rc-redeemed')) || await ev(`[...document.querySelectorAll('.rcard')].some(c=>c.textContent.includes('Redeemed on order ${oid}'))`));
+  await reload();
+  ok('D: redemption, order and receipt persist after reload', await ev(`ENT().redemptions['rw_p0_unlock_t0'].orderId===${JSON.stringify(oid)} && Object.isFrozen(orderById(${JSON.stringify(oid)}))`));
+  await hashTo('thanks/' + oid);
+  ok('D: receipt renders from the stored order after reload', /Studio Pack added/.test(await txt('.th-receipt h1')) && /\$10\.00/.test(await txt('.th-receipt')));
+
+  // another participant: frozen terms and isolation
+  await buy('dana@example.org'); await click('[data-act=th-join]');
+  await ev(`(()=>{setTermField('halfPct',25);const r=publishTerms('unlock');projectCampaigns();syncExtra();save();return r.no})()`);
+  for (let i = 0; i < 5; i++) { await ev(`ACT.sim({dataset:{v:'signup'}})`); await ev(`ACT.sim({dataset:{v:'confirm'}})`); }
+  const DP = await ev(`activeIdentity().person`), DR = `rw_p${DP}_unlock_t0`;
+  await addon('?reward=rw_p0_unlock_t1');
+  ok('D: a buyer cannot open Maya’s reward', /belongs to another participant/.test(await cardTxt()));
+  await addon('?reward=' + DR);
+  ok('D: redemption uses the buyer’s enrolled terms (v1 = 50%), not newer v2 (25%)', /Total\$10\.00/.test(await cardTxt()) && /50% off/.test(await cardTxt()), await cardTxt());
+  await click('[data-act=addon-pay]'); await sleep(200);
+  const doid = await ev(`location.hash.split('/').pop()`);
+  ok('D: the buyer’s order carries their own email, reward and enrollment version', await ev(`(()=>{const o=orderById(${JSON.stringify(doid)});return o.email==='dana@example.org'&&o.reward.id===${JSON.stringify(DR)}&&o.reward.versionNo===1&&o.parentOrderId!==null&&o.totalCents===1000})()`));
+  ok('D: redeeming the buyer’s reward leaves Maya’s redemption intact and separate', await ev(`ENT().redemptions['rw_p0_unlock_t0'].orderId===${JSON.stringify(oid)} && ENT().redemptions[${JSON.stringify(DR)}].orderId===${JSON.stringify(doid)} && ENT().redemptions[${JSON.stringify(DR)}].identityId!=='maya'`));
+  await ev(`switchPersona('maya')`); await addon('?reward=' + DR);
+  ok('D: Maya cannot open or redeem the buyer’s reward', /belongs to another participant/.test(await cardTxt()));
+
+  /* =============== Foundation Integrity E: campaign builder on versioned terms, consistent aggregates =============== */
+  await fresh();
+  const chg = async (sel, v) => { await ev(`(()=>{const e=document.querySelector(${JSON.stringify(sel)});e.value=${JSON.stringify(String(v))};e.dispatchEvent(new Event('change',{bubbles:true}));})()`); await sleep(220); };
+  const inject = (person, cid, rec) => ev(`(()=>{S.extra.push({p:${person},c:DEMO.ci[${JSON.stringify(cid)}],d:DEMO.DAYS-1,s:0,raw:0,uniq:0,qual:0,rb:0,rr:0,ro:0,rs:0,ev:0,ep:0,er:0,sales:0,rev:0,...${JSON.stringify(rec)}});syncExtra();save();})()`);
+  const personOf = id => ev(`identityList().find(i=>i.id===${JSON.stringify(id)}).person`);
+  const lastOrder = () => ev(`ENT().orders[ENT().orders.length-1].id`);
+  const publishVia = async () => { await click('[data-act=b-launch]'); await click('[data-act=b-launched]'); await sleep(250); };
+  const sumMetric = cid => ev(`DEMO.PEOPLE.filter(p=>p.joined[${JSON.stringify(cid)}]!=null).reduce((s,p)=>s+DEMO.progress(p.idx,${JSON.stringify(cid)}).metric,0)`);
+  const aggM = cid => ev(`DEMO.agg({range:'all',campaign:'all'}).byC[DEMO.ci[${JSON.stringify(cid)}]].m`);
+  const E_CID = 'c_spring-referral-sprint';
+  const baseCount = await ev(`DEMO.CAMPAIGNS.length`);
+  ok('E: seeded campaign aggregates equal the sum of participant progress', await ev(`(()=>{const A=DEMO.agg({range:'all',campaign:'all'});return DEMO.CAMPAIGNS.every((c,i)=>A.byC[i].m===DEMO.PEOPLE.filter(p=>p.joined[c.id]!=null).reduce((s,p)=>s+DEMO.progress(p.idx,c.id).metric,0))})()`));
+
+  // --- create, save as a draft, edit, publish
+  await hashTo('seller/builder');
+  await click('[data-act=b-mech][data-v=traffic]');
+  await setVal('input[data-k=name]', 'Spring Referral Sprint');
+  await chg('[data-k="tiers.0.at"]', 20); await chg('[data-k="tiers.1.at"]', 50);
+  ok('E: an unsaved new campaign is not a campaign (no record, no list entry, no reporting)', await ev(`!Object.values(S.camps).some(r=>r.created) && DEMO.CAMPAIGNS.length===${baseCount} && DEMO.agg({range:'all'}).byC.length===${baseCount}`));
+  await click('[data-act=b-save]');
+  ok('E: Save draft creates an unpublished campaign draft in the version store', await ev(`(()=>{const r=S.camps[${JSON.stringify(E_CID)}];return !!r&&r.created&&r.published===0&&r.versions.length===0&&r.draft.name==='Spring Referral Sprint'&&r.draft.mechanic==='traffic'&&r.draft.tiers.map(t=>t.at).join()==='20,50'&&r.draft.unit==='qualified visitors'})()`));
+  ok('E: an unpublished draft is not in campaigns, reports or filters, and shows as a draft card', await ev(`!campaign(${JSON.stringify(E_CID)}) && DEMO.CAMPAIGNS.length===${baseCount} && !!document.querySelector('a.camp.draft[href="#/seller/builder/${E_CID}"]')`));
+  await reload();
+  ok('E: the draft survives a reload and the builder reopens it', await ev(`!!S.camps[${JSON.stringify(E_CID)}]`) && (await (async () => { await hashTo('seller/builder/' + E_CID); return (await ev(`document.querySelector('input[data-k=name]').value`)) === 'Spring Referral Sprint' && (await ev(`document.querySelector('[data-k="tiers.0.at"]').value`)) === '20'; })()));
+  await chg('[data-k="tiers.0.at"]', 25);
+  await publishVia();
+  ok('E: publishing creates terms v1 and adds the campaign to the projection', await ev(`(()=>{const r=S.camps[${JSON.stringify(E_CID)}];return r.published===1&&r.versions.length===1&&r.versions[0].terms.tiers[0].at===25&&DEMO.ci[${JSON.stringify(E_CID)}]===${baseCount}&&campaign(${JSON.stringify(E_CID)}).tiers.map(t=>t.at).join()==='25,50'&&campaign(${JSON.stringify(E_CID)}).mechanic==='traffic'&&termsState(${JSON.stringify(E_CID)})==='published'})()`));
+  ok('E: the published campaign has a drilldown page and appears in the list', /Spring Referral Sprint/.test(await txt('#app')) && await ev(`location.hash==='#/seller/campaign/${E_CID}'`));
+  await reload();
+  ok('E: the published campaign persists after reload with its terms', await ev(`campaign(${JSON.stringify(E_CID)})?.tiers[0].at===25 && DEMO.ci[${JSON.stringify(E_CID)}]===${baseCount}`));
+
+  // --- new vs existing enrollments in a created campaign
+  await buy('erin@example.org');
+  const erinOrder = await lastOrder();
+  const E_ER = await ev(`(()=>{const {en,ident}=enrollBuyer(orderById(${JSON.stringify(erinOrder)}),${JSON.stringify(E_CID)});return JSON.stringify({v:en.versionNo,at:en.terms.tiers[0].at,p:ident.person})})()`).then(JSON.parse);
+  ok('E: a new enrollment receives the published terms (v1, threshold 25)', E_ER.v === 1 && E_ER.at === 25);
+  await inject(E_ER.p, E_CID, {raw: 30, uniq: 30, qual: 30});
+  ok('E: Erin unlocks her first reward at 30 visitors under v1', await ev(`DEMO.progress(${E_ER.p},${JSON.stringify(E_CID)}).unlocked.length===1 && DEMO.REWARDS.some(w=>w.id==='rw_p${E_ER.p}_${E_CID}_t0')`));
+  await hashTo('seller/builder/' + E_CID); await chg('[data-k="tiers.0.at"]', 40);
+  ok('E: draft isolation: a new draft changes neither published terms, enrollments, progress nor rewards', await ev(`campaign(${JSON.stringify(E_CID)}).tiers[0].at===25 && S.camps[${JSON.stringify(E_CID)}].draft.tiers[0].at===40 && termsState(${JSON.stringify(E_CID)})==='changes' && enrollmentOf(identityList().find(i=>i.person===${E_ER.p}).id,${JSON.stringify(E_CID)}).terms.tiers[0].at===25 && DEMO.progress(${E_ER.p},${JSON.stringify(E_CID)}).unlocked.length===1`));
+  await hashTo('seller/campaign/' + E_CID);
+  ok('E: the drilldown flags unpublished draft changes', /Unpublished changes/.test(await txt('.cfg')));
+  await hashTo('seller/builder/' + E_CID); await publishVia();
+  ok('E: publishing again creates v2 and keeps v1 immutable', await ev(`(()=>{const r=S.camps[${JSON.stringify(E_CID)}];return r.published===2&&r.versions.length===2&&r.versions[0].terms.tiers[0].at===25&&r.versions[1].terms.tiers[0].at===40&&Object.isFrozen(r.versions[0])&&campaign(${JSON.stringify(E_CID)}).tiers[0].at===40})()`));
+  await buy('frank@example.org');
+  const frankOrder = await lastOrder();
+  const E_FR = await ev(`(()=>{const {en,ident}=enrollBuyer(orderById(${JSON.stringify(frankOrder)}),${JSON.stringify(E_CID)});return JSON.stringify({v:en.versionNo,at:en.terms.tiers[0].at,p:ident.person})})()`).then(JSON.parse);
+  ok('E: a participant who joins after v2 receives v2 (threshold 40)', E_FR.v === 2 && E_FR.at === 40);
+  await inject(E_FR.p, E_CID, {raw: 30, uniq: 30, qual: 30});
+  ok('E: the same 30 visitors unlock for the v1 participant but not for the v2 participant', await ev(`DEMO.progress(${E_ER.p},${JSON.stringify(E_CID)}).unlocked.length===1 && DEMO.progress(${E_FR.p},${JSON.stringify(E_CID)}).unlocked.length===0 && DEMO.progress(${E_FR.p},${JSON.stringify(E_CID)}).remaining===10 && !DEMO.REWARDS.some(w=>w.id==='rw_p${E_FR.p}_${E_CID}_t0') && DEMO.REWARDS.some(w=>w.id==='rw_p${E_ER.p}_${E_CID}_t0')`));
+  ok('E: seller aggregate for the campaign equals the participants’ progress (60 = 30 + 30)', (await aggM(E_CID)) === 60 && (await sumMetric(E_CID)) === 60);
+  await hashTo('seller/campaigns');
+  const cardTier0 = await ev(`document.querySelector('a.camp[href="#/seller/campaign/${E_CID}"] .tier small')?.textContent`);
+  ok('E: campaign list counts unlocks per participant terms (1, not 2)', cardTier0 === '1 unlocked', cardTier0);
+  ok('E: the list says when participants are on earlier terms', /1 participant is on earlier terms/.test(await txt(`a.camp[href="#/seller/campaign/${E_CID}"]`)));
+  await hashTo('seller/campaign/' + E_CID);
+  ok('E: drilldown separates terms versions (v2 current, v1) with their own participant counts', await ev(`[...document.querySelectorAll('.vh')].map(h=>h.textContent.trim()).join('|')==='Terms v2 (current) · 1 participant|Terms v1 · 1 participant'`), await ev(`[...document.querySelectorAll('.vh')].map(h=>h.textContent.trim()).join('|')`));
+  ok('E: each version’s buckets add up to its participants', await ev(`[...document.querySelectorAll('.vh')].every(h=>{const n=+h.textContent.match(/(\\d+) participant/)[1];const rows=[...h.nextElementSibling.querySelectorAll('table tbody tr')];return rows.reduce((s,r)=>s+(+r.lastElementChild.textContent),0)===n})`));
+  ok('E: Erin shows against her v1 ladder, Frank against v2', await ev(`(()=>{const t=document.querySelector('.tbl').textContent;return /terms v1/.test(t)&&/terms v2/.test(t)})()`));
+  await reload();
+  ok('E: enrollments, progress, rewards and aggregates are identical after reload', await ev(`DEMO.progress(${E_ER.p},${JSON.stringify(E_CID)}).unlocked.length===1 && DEMO.progress(${E_FR.p},${JSON.stringify(E_CID)}).unlocked.length===0 && DEMO.agg({range:'all'}).byC[DEMO.ci[${JSON.stringify(E_CID)}]].m===60 && S.camps[${JSON.stringify(E_CID)}].published===2`));
+
+  // --- editing a seeded campaign through the builder (Studio Pack Unlock)
+  await fresh();
+  ok('E: the older ?from=<id> builder link opens that campaign’s draft', await (async () => { await hashTo('seller/builder?from=unlock'); return (await ev(`S.builderCid`)) === 'unlock' && (await ev(`document.querySelector('input[data-k=name]').value`)) === 'Studio Pack Unlock'; })());
+  ok('E: opening the builder changes nothing: draft equals published', await ev(`termsState('unlock')==='published'`));
+  await buy('alice@example.org'); await click('[data-act=th-join]');
+  const U_AL = await personOf(idOf('alice@example.org'));
+  await hashTo('seller/builder/unlock'); await chg('[data-k="tiers.0.at"]', 4);
+  ok('E: the builder and the recovery page edit the SAME campaign draft', await ev(`S.camps.unlock.draft.tiers[0].at===4 && recoveryTerms(draftTerms('unlock')).half===4`));
+  await hashTo('seller/recovery');
+  ok('E: the recovery preview shows the builder’s draft thresholds (4 and 10), published terms unchanged', (await ladder('.prev-light')) === '0,4,10' && await ev(`campaign('unlock').tiers[0].at===5 && DEMO.progress(0,'unlock').c.tiers[0].at===5`));
+  ok('E: reward economics are untouched by editing a threshold (recovery halfPct stays 50)', await ev(`S.camps.unlock.draft.recovery.halfPct===50 && S.camps.unlock.draft.tiers[0].kind==='Coupon' && S.camps.unlock.draft.tiers[1].kind==='Free product'`));
+  await hashTo('seller/builder/unlock'); await publishVia();
+  ok('E: publishing the builder draft makes Studio Pack Unlock v2 (threshold 4); v1 is kept', await ev(`S.camps.unlock.published===2&&S.camps.unlock.versions[0].terms.tiers[0].at===5&&campaign('unlock').tiers[0].at===4`));
+  await buy('bob@example.org'); await click('[data-act=th-join]');
+  const U_BO = await personOf(idOf('bob@example.org'));
+  ok('E: Maya and Alice keep v1 (5); Bob enrolls under v2 (4)', await ev(`DEMO.progress(0,'unlock').c.tiers[0].at===5 && enrollmentOf(${JSON.stringify(idOf('alice@example.org'))},'unlock').terms.tiers[0].at===5 && enrollmentOf(${JSON.stringify(idOf('bob@example.org'))},'unlock').versionNo===2 && enrollmentOf(${JSON.stringify(idOf('bob@example.org'))},'unlock').terms.tiers[0].at===4`));
+  await inject(U_AL, 'unlock', {raw: 4, uniq: 4, qual: 4, ev: 4}); await inject(U_BO, 'unlock', {raw: 4, uniq: 4, qual: 4, ev: 4});
+  ok('E: four verified signups unlock Bob’s reward (v2) but not Alice’s (v1), and no history is re-evaluated', await ev(`DEMO.progress(${U_AL},'unlock').unlocked.length===0 && DEMO.progress(${U_AL},'unlock').remaining===1 && DEMO.progress(${U_BO},'unlock').unlocked.length===1 && !DEMO.REWARDS.some(w=>w.id==='rw_p${U_AL}_unlock_t0') && DEMO.REWARDS.some(w=>w.id==='rw_p${U_BO}_unlock_t0') && DEMO.REWARDS.some(w=>w.id==='rw_p0_unlock_t0')`));
+  ok('E: seeded unlock aggregate equals participant progress across both versions', (await aggM('unlock')) === (await sumMetric('unlock')));
+  await hashTo('seller/campaigns');
+  const expUnlocked = await ev(`DEMO.PEOPLE.filter(p=>p.joined.unlock!=null).filter(p=>DEMO.progress(p.idx,'unlock').metric>=enrollmentFor(p.idx,'unlock').terms.tiers[0].at).length`);
+  const naiveUnlocked = await ev(`DEMO.PEOPLE.filter(p=>p.joined.unlock!=null).filter(p=>DEMO.progress(p.idx,'unlock').metric>=campaign('unlock').tiers[0].at).length`);
+  const shownUnlocked = await ev(`+document.querySelector('a.camp[href="#/seller/campaign/unlock"] .tier small').textContent.match(/\\d+/)[0]`);
+  ok('E: the Unlock card counts unlocks against each participant’s own terms, not the newest threshold', shownUnlocked === expUnlocked && naiveUnlocked > expUnlocked, [shownUnlocked, expUnlocked, naiveUnlocked].join());
+  await hashTo('seller/campaign/unlock');
+  ok('E: Unlock drilldown shows v2 (current) and v1 groups that add up to the enrolled participants', await ev(`(()=>{const hs=[...document.querySelectorAll('.vh')];if(hs.length!==2||!/^Terms v2 \\(current\\)/.test(hs[0].textContent.trim())||!/^Terms v1/.test(hs[1].textContent.trim()))return false;const tot=hs.reduce((s,h)=>s+(+h.textContent.match(/(\\d+) participant/)[1]),0);const rows=hs.every(h=>[...h.nextElementSibling.querySelectorAll('table tbody tr')].reduce((s,r)=>s+(+r.lastElementChild.textContent),0)===+h.textContent.match(/(\\d+) participant/)[1]);return rows&&tot===DEMO.PEOPLE.filter(p=>p.joined.unlock!=null).length})()`));
+  await buy('carol@example.org');
+  ok('E: a later buyer’s receipt offers the published v2 ladder (4 and 10)', (await ladder('.th-card.recover')) === '0,4,10', await ladder('.th-card.recover'));
+
+  // --- reward eligibility and redemption are unchanged by the new builder and versions
+  await ev(`switchPersona('maya')`); await hashTo('checkout/addon?reward=rw_p0_unlock_t0');
+  ok('E: Maya’s coupon still quotes $20.00 − $10.00 = $10.00 after v2', /Total\$10\.00/.test(await txt('.th-card')));
+  await click('[data-act=addon-pay]'); await sleep(200);
+  const mayaOrder = await ev(`location.hash.split('/').pop()`);
+  ok('E: Maya redeems; order frozen with her enrollment version (1)', await ev(`(()=>{const o=orderById(${JSON.stringify(mayaOrder)});return o.kind==='reward-addon'&&o.totalCents===1000&&o.reward.versionNo===1&&ENT().redemptions['rw_p0_unlock_t0'].orderId===o.id})()`));
+  await ev(`switchPersona(${JSON.stringify(idOf('bob@example.org'))})`); await hashTo('checkout/addon?reward=rw_p' + U_BO + '_unlock_t0');
+  ok('E: Bob’s v2-threshold reward redeems under the unchanged 50% economics ($10.00)', /Total\$10\.00/.test(await txt('.th-card')));
+  await click('[data-act=addon-pay]'); await sleep(200);
+  await hashTo('checkout/addon?reward=rw_p' + U_BO + '_unlock_t0');
+  ok('E: a second redemption is still blocked', /already been redeemed/.test(await txt('.th-card')) && await ev(`!document.querySelector('[data-act=addon-pay]')`));
+  await ev(`switchPersona(${JSON.stringify(idOf('alice@example.org'))})`); await hashTo('checkout/addon?reward=rw_p0_unlock_t0');
+  ok('E: Alice cannot redeem Maya’s reward, and has no reward of her own yet', /belongs to another participant/.test(await txt('.th-card')));
+  await hashTo('checkout/addon?reward=rw_p' + U_AL + '_unlock_t0');
+  ok('E: Alice’s not-yet-unlocked reward id does not exist', /can’t be used here/.test(await txt('.th-card')));
+  await reload();
+  ok('E: redemptions and campaign versions persist after reload', await ev(`Object.keys(ENT().redemptions).length===2 && S.camps.unlock.published===2 && S.camps.unlock.versions.length===2`));
+
+  // --- legacy saved builder drafts are carried into the version store
+  await ev(`(()=>{S.drafts=[{...builderDefault('sales'),name:'Legacy saved draft'}];syncExtra();save();})()`);
+  ok('E: older saved builder drafts become campaign drafts and the old store is retired', await ev(`!('drafts' in S) && Object.values(S.camps).some(r=>r.created&&!r.published&&r.draft.name==='Legacy saved draft'&&r.draft.mechanic==='sales'&&r.draft.refundDays===14)`));
+  ok('E: seeded campaigns still project their original names and terms', await ev(`DEMO.CAMPAIGNS.slice(0,4).map(c=>c.name).join('|')==='Studio Pack Unlock|Launch Week Spread|Creator Ambassadors|Fall Points Race'`));
+
   /* =============== smoke =============== */
-  const routes = ['hub', 'shop', 'shop/cutroom', 'shop/wave', 'page/cutroom', 'page/wave', 'thanks', 'seller/command', 'seller/studio', 'seller/recovery', 'seller/tracking', 'seller/leaderboard', 'p/home', 'checkout/addon?coupon=MAYA-STUDIO-50'];
+  const routes = ['hub', 'shop', 'shop/cutroom', 'shop/wave', 'page/cutroom', 'page/wave', 'thanks', 'seller/command', 'seller/studio', 'seller/recovery', 'seller/tracking', 'seller/leaderboard', 'p/home', 'checkout/addon?coupon=MAYA-STUDIO-50', 'seller/campaigns', 'seller/campaign/unlock', 'seller/builder', 'seller/builder/unlock'];
   for (const [w, h, m] of [[1280, 900, false], [390, 844, true]]) {
     await size(w, h, m);
     for (const r of routes) { const before = errors.length; await hashTo(r); const n = await ev(`document.getElementById('app').innerText.length`); ok(`smoke ${w}px #/${r}`, n > 40 && errors.length === before, errors.slice(before).join('; ')); }

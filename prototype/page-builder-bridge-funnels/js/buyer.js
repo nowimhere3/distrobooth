@@ -184,20 +184,22 @@ function receiptView(order) {
     </section></main></div>`};
   const post = postOf(order.id), p = product(order.productId), r = R();
   const bumpable = !!offerOf(p).bump;
-  const eligible = bumpable && !order.hasBump && !post.bought && r.enabled && r.auto;
+  const isReward = order.kind === 'reward-addon';
+  const eligible = !isReward && bumpable && !order.hasBump && !post.bought && r.enabled && r.auto;
   const last = {...order, ...post};
   const html = `<div class="thanks light" style="--brand:#5c49cb">
     <header class="th-h"><span class="pt-logo" style="background:#5c49cb">K</span><b>Kite Studio</b><span class="grow"></span><small>Secure checkout by DistroBooth · demo</small></header>
     <main class="th-in">
       <section class="th-receipt"><div class="acc-ic ok">${icon('check', 28)}</div>
-        <h1>You’re in. ${esc(order.productName)} is yours.</h1>
+        <h1>${isReward ? esc(order.productName) + ' added' : 'You’re in. ' + esc(order.productName) + ' is yours.'}</h1>
         <p>Order ${esc(order.id)} · ${usdC(order.totalCents)} · Visa •• 4242 <span class="muted">(simulated)</span></p>
         <div class="th-items">${order.lines.map(l => `<div>${icon('check', 15)} ${esc(l.key === 'base' ? order.productName + ' ' + (order.plan === 'month' ? 'monthly' : 'one-time license') : l.label)} · ${usdC(l.cents)}</div>`).join('')}${order.discountCents ? `<div>${icon('check', 15)} Discount · ${usdC(-order.discountCents)}</div>` : ''}${post.bought ? `<div>${icon('check', 15)} ${esc(p.upgrade)} add-on · purchased separately · ${usdC(order.bumpOfferCents)}</div>` : ''}</div>
         <div class="row-a">${btn('th-access', icon('download', 15) + ' Open ' + esc(order.productName), 'b-brand')}<span class="muted sm">License and download link sent to ${esc(order.email)} (simulated)</span></div>
         <p class="fine">Your purchase is complete and nothing below changes it. ${cap('exists', 'receipt-first exists today')}</p>
       </section>
       ${eligible ? recoveryCard(last, r, false) : ''}
-      ${bumpable && !r.enabled && !order.hasBump ? `<p class="muted sm center">Recovery offer is turned off in seller settings.</p>` : ''}
+      ${isReward ? `<p class="sm muted center">Paid with reward ${esc(order.reward.code)} (simulated). Your progress in Studio Pack Unlock has ended.</p>` : ''}
+      ${!isReward && bumpable && !r.enabled && !order.hasBump ? `<p class="muted sm center">Recovery offer is turned off in seller settings.</p>` : ''}
       ${order.hasBump ? `<section class="th-card soft">${icon('gift', 18)}<div><b>The ${esc(order.bumpName)} is in your account.</b><p class="muted sm">Want to earn something for sharing anyway? The Launch Week Spread is open to everyone.</p>${a('p/home', 'See open campaigns', 'lnk')}</div></section>` : ''}
       <p class="th-foot muted sm">${icon('info', 13)} Prototype: this page shows how a buyer who declined the order bump can earn it. Change it in ${a('seller/recovery', 'Checkout & recovery settings')}.</p>
     </main></div>`;

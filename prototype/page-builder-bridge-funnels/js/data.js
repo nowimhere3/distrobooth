@@ -236,7 +236,14 @@ const DEMO = (() => {
   // Hook set by versions.js: (participantIdx, campaignIdx) -> frozen enrollment terms, or null for the current campaign.
   let termsFor = null;
   const setTermsFor = f => { termsFor = f; };
-  const withTerms = (p, ci) => { const c = CAMPAIGNS[ci], t = termsFor && termsFor(p, ci); return t ? {...c, ...t} : c; };
+  // A participant's campaign is the campaign as it was when they joined: stale optional terms never leak in from a newer version.
+  const withTerms = (p, ci) => {
+    const c = CAMPAIGNS[ci], t = termsFor && termsFor(p, ci);
+    if (!t) return c;
+    const o = {...c, ...t, name: c.name, emails: t.mechanic === 'email' || t.mechanic === 'points'};
+    for (const k of ['points', 'refundDays']) if (!(k in t)) delete o[k];
+    return o;
+  };
   const c0id = i => CAMPAIGNS[i].id;
   function buildRewards() {
     REWARDS.length = 0;
@@ -269,11 +276,13 @@ const DEMO = (() => {
   buildRewards();
 
   /* ---------- aggregation (all dashboard numbers come from here) ---------- */
-  const zero = () => ({raw: 0, uniq: 0, qual: 0, rb: 0, rr: 0, ro: 0, rs: 0, ev: 0, ep: 0, er: 0, sales: 0, salesOk: 0, rev: 0, points: 0});
+  const zero = () => ({raw: 0, uniq: 0, qual: 0, rb: 0, rr: 0, ro: 0, rs: 0, ev: 0, ep: 0, er: 0, sales: 0, salesOk: 0, rev: 0, points: 0, m: 0});
+  // m = the reward metric of the participant's OWN enrolled mechanic (visitors, emails, sales or points) for this record.
   function add(t, r, c) {
     for (const k of ['raw', 'uniq', 'qual', 'rb', 'rr', 'ro', 'rs', 'ev', 'ep', 'er', 'sales', 'rev']) t[k] += r[k];
     if (c.mechanic !== 'sales' || r.d < DAYS - (c.refundDays || 0)) t.salesOk += r.sales;
     if (c.points) t.points += r.qual * c.points.visit + r.ev * c.points.email + r.sales * c.points.sale;
+    t.m += metricOf(c, r, c.mechanic !== 'sales' || r.d < DAYS - (c.refundDays || 0));
   }
   const rangeDays = range => range === 'all' ? DAYS : Number(range);
   function inScope(r, f, from, to) {
@@ -287,10 +296,12 @@ const DEMO = (() => {
     const to = DAYS - 1 - offset * n, from = Math.max(0, to - n + 1);
     const total = zero(), byP = new Map(), byC = CAMPAIGNS.map(() => zero()), byS = SOURCES.map(() => zero());
     const byD = Array.from({length: n}, () => zero());
-    const pc = new Map();
+    const pc = new Map(), tc = new Map();
     for (const r of REC) {
       if (!inScope(r, f, from, to)) continue;
-      const c = CAMPAIGNS[r.c];
+      const tk = r.p * 64 + r.c;
+      if (!tc.has(tk)) tc.set(tk, withTerms(r.p, r.c));
+      const c = tc.get(tk);   // each record is evaluated under the terms its participant enrolled with
       add(total, r, c); add(byC[r.c], r, c); add(byS[r.s], r, c);
       const di = r.d - from; if (di >= 0 && di < n) add(byD[di], r, c);
       if (!byP.has(r.p)) byP.set(r.p, {...zero(), spark: new Array(14).fill(0), camps: new Set(), src: SOURCES.map(() => 0)});
@@ -316,14 +327,12 @@ const DEMO = (() => {
   // Rank a participant within a campaign by its reward metric (lifetime)
   function rankIn(pIdx, cid) {
     const scores = new Map();
-    const c = CAMPAIGNS[ci[cid]];
     for (const r of REC) {
       if (r.c !== ci[cid]) continue;
       if (!scores.has(r.p)) scores.set(r.p, zero());
-      add(scores.get(r.p), r, c);
+      add(scores.get(r.p), r, withTerms(r.p, r.c));
     }
-    const m = MECHANICS[c.mechanic].metric;
-    const list = [...scores.entries()].sort((a, b) => b[1][m] - a[1][m]);
+    const list = [...scores.entries()].sort((a, b) => b[1].m - a[1].m);
     return {rank: list.findIndex(([p]) => p === pIdx) + 1, of: list.length};
   }
 
@@ -349,5 +358,5 @@ const DEMO = (() => {
     {t: 'Dec 10 · 19:48', c: 'unlock', kind: 'reward', who: '50% off the Studio Pack', via: '', status: 'rewarded', note: 'Unlocked at 5 verified signups'},
   ];
 
-  return {DAYS, TODAY, dateOf, dayLabel, CATALOG, SOURCES, VISIT_REJECT, EMAIL_REJECT, CAMPAIGNS, MECHANICS, PEOPLE, MAYA, REC, REWARDS, REVIEW, MAYA_FEED, agg, progress, rankIn, buildRewards, setTermsFor, zero, ci, rnd};
+  return {DAYS, TODAY, dateOf, dayLabel, CATALOG, SOURCES, VISIT_REJECT, EMAIL_REJECT, CAMPAIGNS, MECHANICS, PEOPLE, MAYA, REC, REWARDS, REVIEW, MAYA_FEED, agg, progress, rankIn, buildRewards, setTermsFor, withTerms, zero, ci, rnd};
 })();

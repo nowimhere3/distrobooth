@@ -420,19 +420,34 @@ Object.assign(ACT, {
 });
 
 /* =========================== ADD-ON CHECKOUT (reward coupon) =========================== */
+// ?reward=<stable reward id> (preferred) or ?coupon=<code> (resolved among the ACTIVE participant's own rewards only).
 route('checkout/addon', () => {
-  const code = CURRENT.q.get('coupon') || '', ok = /^MAYA-STUDIO-50$/i.test(code), done = S.addonDone;
-  const html = `<div class="thanks light"><header class="th-h"><span class="pt-logo" style="background:#5c49cb">K</span><b>Kite Studio</b><span class="grow"></span><small>Secure checkout by DistroBooth · demo</small></header>
-    <main class="th-in">${done ? `<section class="th-receipt"><div class="acc-ic ok">${icon('check', 28)}</div><h1>Studio Pack added</h1><p>Paid $10.00 with your reward coupon (simulated). Your progress in Studio Pack Unlock has ended.</p>${a('p/rewards', 'Back to my rewards', 'btn b-brand')}</section>` : `
-      <section class="th-card"><div class="eyebrow">Add-on for your Cutroom license</div><h2>Studio Pack</h2><p class="muted">12 caption styles, title animations and export presets.</p>
-        <div class="ck-line"><span>Studio Pack</span><b>$20.00</b></div>${ok ? `<div class="ck-line ok"><span>Reward ${esc(code)} · 50% off</span><b>−$10.00</b></div>` : `<p class="ck-note bad">${icon('info', 14)} No valid reward code</p>`}
-        <div class="ck-line tot"><span>Total</span><b>$${ok ? '10.00' : '20.00'}</b></div>
-        ${btn('addon-pay', icon('lock', 15) + ` Pay $${ok ? '10.00' : '20.00'} (simulated)`, 'b-brand full')}
-        <p class="fine">Separate, explicit purchase. Nothing is charged in this prototype.</p></section>`}</main></div>`;
-  return {title: 'Studio Pack', html};
+  const ident = activeIdentity(), q = CURRENT.q;
+  let rid = q.get('reward');
+  if (!rid && q.get('coupon')) {
+    const code = q.get('coupon').toUpperCase();
+    rid = DEMO.REWARDS.find(w => w.p === ident.person && rewardCode(w).toUpperCase() === code)?.id || null;
+  }
+  const chk = rid ? redeemCheck(rid, ident) : {ok: false, why: 'unknown', msg: 'No valid reward code for this account.'};
+  const head = `<header class="th-h"><span class="pt-logo" style="background:#5c49cb">K</span><b>Kite Studio</b><span class="grow"></span><small>Secure checkout by DistroBooth · demo</small></header>`;
+  let body;
+  if (chk.ok) {
+    const qt = rewardQuote(chk);
+    body = `<section class="th-card"><div class="eyebrow">Add-on for your Cutroom license · ${esc(ident.name)}</div><h2>${esc(qt.bumpName)}</h2><p class="muted">${esc(R().bumpText)}</p>
+        ${qt.lines.map(l => `<div class="ck-line"><span>${esc(l.label)}</span><b>${usdC(l.cents)}</b></div>`).join('')}
+        <div class="ck-line ok"><span>${esc(qt.note)}</span><b>${usdC(-qt.off)}</b></div>
+        <div class="ck-line tot"><span>Total</span><b>${usdC(qt.total)}</b></div>
+        ${btn('addon-pay', icon('lock', 15) + ` Pay ${usdC(qt.total)} (simulated)`, 'b-brand full', chk.w.id)}
+        <p class="fine">Separate, explicit purchase. Nothing is charged in this prototype.</p></section>`;
+  } else {
+    body = `<section class="th-card"><div class="eyebrow">Reward checkout</div><h2>${chk.why === 'redeemed' ? 'Already redeemed' : 'This reward can’t be used here'}</h2>
+        <p class="ck-note bad">${icon('info', 14)} ${esc(chk.msg)}</p>
+        <div class="row-a">${chk.orderId ? a('thanks/' + chk.orderId, 'View the receipt', 'btn b-brand') : ''}${a('p/rewards', 'Back to my rewards', 'btn b-soft')}</div></section>`;
+  }
+  return {title: 'Studio Pack', html: `<div class="thanks light">${head}<main class="th-in">${body}</main></div>`};
 });
-ACT['addon-pay'] = () => {
-  const w = DEMO.REWARDS.find(x => x.p === 0 && x.code === 'MAYA-STUDIO-50');
-  if (w) S.fulfilled[w.id] = 'redeemed';
-  S.addonDone = true; save(); render(); toast('Studio Pack purchased with reward (simulated)');
+ACT['addon-pay'] = el => {
+  const r = redeemReward(el.dataset.v, activeIdentity());   // re-checks owner, eligibility and duplicates at payment time
+  if (!r.ok) { toast(r.chk.msg); render(); return; }
+  save(); go('thanks/' + r.order.id);
 };

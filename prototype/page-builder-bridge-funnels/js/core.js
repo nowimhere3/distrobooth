@@ -56,7 +56,7 @@ const BASE_REC_COUNT = DEMO.REC.length;
 function syncExtra() {
   if (typeof prepareState === 'function') prepareState();   // versions.js: identities and campaign terms first
   DEMO.REC.length = BASE_REC_COUNT;
-  for (const r of S.extra) DEMO.REC.push(r);
+  for (const r of S.extra) if (DEMO.CAMPAIGNS[r.c]) DEMO.REC.push(r);   // (a created campaign joins DEMO.CAMPAIGNS in prepareState, which can run after the first sync)
   DEMO.buildRewards();
 }
 syncExtra();
