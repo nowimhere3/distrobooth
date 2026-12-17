@@ -247,6 +247,33 @@ const ok = (name, cond, extra = '') => results.push([cond ? 'PASS' : 'FAIL', nam
     const before = errors.length; await hashTo(r); const n = await ev(`document.getElementById('app').innerText.length`); ok(`C smoke with buyer identities #/${r}`, n > 40 && errors.length === before, errors.slice(before).join('; '));
   }
 
+  /* =============== Stable reward identity =============== */
+  await fresh();
+  ok('R: reward ids are stable keys (person, campaign, tier), never positional', await ev(`DEMO.REWARDS.length>50 && DEMO.REWARDS.every(w=>w.id===\`rw_p\${w.p}_\${DEMO.CAMPAIGNS[w.c].id}_t\${w.tier}\`) && new Set(DEMO.REWARDS.map(w=>w.id)).size===DEMO.REWARDS.length`));
+  ok('R: Maya’s coupon keeps its story id and status', await ev(`(()=>{const w=DEMO.REWARDS.find(x=>x.id==='rw_p0_unlock_t0');return !!w&&w.code==='MAYA-STUDIO-50'&&rewardStatus(w)==='issued'})()`));
+  await ev(`(()=>{const w=DEMO.REWARDS.find(x=>x.p>0&&x.p<PEOPLE_BASE&&rewardStatus(x)!=='redeemed');S.fulfilled[w.id]='redeemed';window.__marked=w.id;save();})()`);
+  const snap = await ev(`JSON.stringify(Object.fromEntries(DEMO.REWARDS.map(w=>[w.id,rewardStatus(w)])))`);
+  const markedId = await ev(`window.__marked`);
+  await buy('rita@example.org'); await click('[data-act=th-join]'); await click('[data-act=p-open][data-to=home]');
+  for (let i = 0; i < 5; i++) { await ev(`ACT.sim({dataset:{v:'signup'}})`); await ev(`ACT.sim({dataset:{v:'confirm'}})`); }
+  const RID = idOf('rita@example.org');
+  const rp = await ev(`activeIdentity().person`);
+  ok('R: unlocking a reward adds a new id tied to the buyer’s person, enrollment and tier', await ev(`(()=>{const w=DEMO.REWARDS.filter(x=>x.p===${rp});return w.length===1&&w[0].id==='rw_p${rp}_unlock_t0'&&enrollmentOf(${JSON.stringify(RID)},'unlock').terms.tiers[0].at===5})()`));
+  const after = JSON.parse(await ev(`JSON.stringify(Object.fromEntries(DEMO.REWARDS.map(w=>[w.id,rewardStatus(w)])))`)), before = JSON.parse(snap);
+  ok('R: every earlier reward kept its id and status after new activity and a new unlock', Object.keys(before).every(k => after[k] === before[k]), Object.keys(before).filter(k => after[k] !== before[k]).join());
+  ok('R: the fulfilled mark stayed on the same reward', after[markedId] === 'redeemed' && await ev(`S.fulfilled[${JSON.stringify(markedId)}]==='redeemed'`));
+  ok('R: the new reward did not inherit any fulfillment mark', !(`rw_p${rp}_unlock_t0` in await ev(`S.fulfilled`)) && after[`rw_p${rp}_unlock_t0`] !== 'redeemed');
+  await ev(`ACT['p-claim-ok']({dataset:{v:'rw_p${rp}_unlock_t0'}})`);
+  const after2 = JSON.parse(await ev(`JSON.stringify(Object.fromEntries(DEMO.REWARDS.map(w=>[w.id,rewardStatus(w)])))`));
+  ok('R: claiming Rita’s reward changes only Rita’s reward', Object.keys(after).every(k => k === `rw_p${rp}_unlock_t0` ? after2[k] === 'redeemed' : after2[k] === after[k]));
+  await ev(`switchPersona('maya')`);
+  for (let i = 0; i < 3; i++) { await ev(`ACT.sim({dataset:{v:'signup'}})`); await ev(`ACT.sim({dataset:{v:'confirm'}})`); }
+  const after3 = JSON.parse(await ev(`JSON.stringify(Object.fromEntries(DEMO.REWARDS.map(w=>[w.id,rewardStatus(w)])))`));
+  ok('R: Maya unlocking her next tier adds rw_p0_unlock_t1 and disturbs nothing else', 'rw_p0_unlock_t1' in after3 && Object.keys(after2).every(k => after3[k] === after2[k]));
+  await reload();
+  ok('R: statuses and marks survive a reload unchanged', JSON.stringify(JSON.parse(await ev(`JSON.stringify(Object.fromEntries(DEMO.REWARDS.map(w=>[w.id,rewardStatus(w)])))`))) === JSON.stringify(after3));
+  ok('R: legacy positional marks are dropped, not misapplied', await ev(`(()=>{S.fulfilled.rw3='redeemed';prepareState();return !('rw3' in S.fulfilled)})()`));
+
   /* =============== smoke =============== */
   const routes = ['hub', 'shop', 'shop/cutroom', 'shop/wave', 'page/cutroom', 'page/wave', 'thanks', 'seller/command', 'seller/studio', 'seller/recovery', 'seller/tracking', 'seller/leaderboard', 'p/home', 'checkout/addon?coupon=MAYA-STUDIO-50'];
   for (const [w, h, m] of [[1280, 900, false], [390, 844, true]]) {

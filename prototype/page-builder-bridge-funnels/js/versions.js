@@ -130,6 +130,7 @@ function switchPersona(id) {
 }
 function prepareState() {
   CMP(); projectCampaigns();
+  for (const k of Object.keys(S.fulfilled || {})) if (/^rw\d+$/.test(k)) delete S.fulfilled[k];   // old positional ids cannot be mapped to a reward safely
   if (!identityList().some(i => i.id === S.persona)) { S.persona = 'maya'; S.pstates = {}; }
   ensureIdentities();
 }

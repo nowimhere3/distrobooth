@@ -237,6 +237,7 @@ const DEMO = (() => {
   let termsFor = null;
   const setTermsFor = f => { termsFor = f; };
   const withTerms = (p, ci) => { const c = CAMPAIGNS[ci], t = termsFor && termsFor(p, ci); return t ? {...c, ...t} : c; };
+  const c0id = i => CAMPAIGNS[i].id;
   function buildRewards() {
     REWARDS.length = 0;
     const cum = new Map();
@@ -254,7 +255,8 @@ const DEMO = (() => {
           const roll = ((r.p * 31 + r.c * 7 + ti * 13) % 100) / 100;
           let status = age < 3 ? 'awaiting' : roll < .6 ? 'redeemed' : roll < .9 ? 'issued' : 'review';
           if (t.value >= 100 && status !== 'redeemed') status = 'review';
-          REWARDS.push({id: 'rw' + REWARDS.length, p: r.p, c: r.c, tier: ti, label: t.label, kind: t.kind, value: t.value, day: r.d, status});
+          const rid = `rw_p${r.p}_${c0id(r.c)}_t${ti}`;   // stable: person (enrollment) + campaign + tier, never list position
+          if (!REWARDS.some(x => x.id === rid)) REWARDS.push({id: rid, p: r.p, c: r.c, tier: ti, label: t.label, kind: t.kind, value: t.value, day: r.d, status});
         }
       });
     }
