@@ -1,0 +1,117 @@
+'use strict';
+/* node tests/checkout-customization.cjs [--screenshots screenshots/checkout-customization] */
+const fs = require('node:fs');
+const path = require('node:path');
+const {launch} = require('./harness.cjs');
+const q = JSON.stringify;
+
+(async () => {
+  const h = await launch();
+  const {ev, open, size, send, ok} = h;
+  const output = process.argv[2] === '--screenshots' && process.argv[3];
+  if (output) fs.mkdirSync(output, {recursive: true});
+  const click = selector => ev(`$(${q(selector)}).click()`);
+  const set = (selector, value, event = 'change') => ev(`(() => {
+    const input = $(${q(selector)}); input.value = ${q(value)};
+    input.dispatchEvent(new Event(${q(event)}, {bubbles: true}));
+  })()`);
+  const check = async (label, expression) => ok(label, await ev(expression));
+  const shot = async (name, selector, position = 'center') => {
+    if (!output) return;
+    if (selector) await ev(`$(${q(selector)}).scrollIntoView({block:${q(position)},behavior:'instant'})`);
+    await h.sleep(120);
+    const {result} = await send('Page.captureScreenshot', {format:'png'});
+    fs.writeFileSync(path.join(output, name), Buffer.from(result.data, 'base64'));
+  };
+  const name = '[data-fk=customerName]', pay = '[data-act=ck-pay]';
+  const checkout = () => ev(`pageById('pg_cutroom').draft.sections.find(s=>s.type==='checkout').data`);
+  try {
+    await size(1440, 960);
+    await send('Emulation.setEmulatedMedia', {features:[{name:'prefers-reduced-motion',value:'reduce'}]});
+    await open('page/cutroom');
+    await check('Existing published checkout keeps name off and email required', `!$(${q(name)}) && $('[data-fk=email]').required`);
+    await check('Existing checkout shows the live authoritative guarantee', `$('.ck-guarantee b').textContent===guaranteeTitle(liveTerms('cutroom'))`);
+    await check('New inserts and every starter use optional names and single column', `(() => {
+      const p=product('cutroom'), fresh=data=>data.nameMode==='optional'&&data.layout==='stack';
+      return fresh(secDefault('checkout',p)) && TEMPLATE_ORDER.every(k=>fresh(TEMPLATES[k].build(p).sections.find(s=>s.type==='checkout').data));
+    })()`);
+    await open('seller/studio');
+    await ev(`selectSection('checkout',{scroll:true})`);
+    await check('The checkout inspector offers all three name modes', `Array.from($('.st-right [data-k=nameMode]').options).map(o=>o.value).join() === 'off,optional,required'`);
+    await set('.st-right [data-k=nameMode]','required');
+    await set('.st-right [data-k=layout]','stack');
+    await check('Name and layout are saved only to the draft', `SEL().data.nameMode==='required' && SEL().data.layout==='stack' && !publishedRev(curPage()).doc.sections.find(s=>s.type==='checkout').data.nameMode`);
+    await shot('01-checkout-inspector.png','.st-right [data-k=nameMode]');
+    await ev(`PAGE().sections[0].data.cta='Get Cutroom · $999'; refreshPanels();`);
+    await check('Inspector warns that a typed promotional price differs from the offer', `$('[data-price-note]').textContent.includes('$999') && $('[data-price-note]').textContent.includes('differs')`);
+    await set('.st-right [data-k=promoPrice]','hide');
+    await set('[data-on=st-buy-after]','hero');
+    await click('[data-act=st-buy-price]');
+    await check('Price controls keep checkout totals and the product destination', `!$('.st-vp .sp-hero .sp-btn').textContent.includes('$999') && $('.st-vp .ck-line.tot').textContent.includes('$39.00') && !!$('.st-vp .sp-hero .sp-btn')`);
+    await shot('04-phone-buy-bar-settings.png','[data-on=st-buy-after]');
+    await ev(`window.pubResult=publishPage(curPage(),studioActor()); save();`);
+    await check('Studio changes publish as a new revision', `pubResult.ok && pubResult.number===2`);
+    await open('page/cutroom');
+    await check('Published checkout stacks and asks for full name', `!!$('.ck-stack') && $(${q(name)}).required`);
+    await shot('02-single-column-checkout.png','.ck-h','start');
+    await set(name,'   ','input');
+    await click(pay);
+    await check('Whitespace name cannot place an order', `!latestOrder() && document.activeElement===$(${q(name)}) && $(${q(name)}).getAttribute('aria-invalid')==='true'`);
+    await shot('03-required-customer-name.png',name);
+    await set(name,'  Riley Morgan  ','input');
+    await set('[data-fk=email]','riley@example.test','input');
+    await click('[data-fk=plan-month]');
+    await check('Name survives changing the plan', `$(${q(name)}).value==='  Riley Morgan  ' && quote(product('cutroom')).plan==='month'`);
+    await click('[data-fk=bump]');
+    await check('Name survives selecting the bump', `$(${q(name)}).value==='  Riley Morgan  ' && quote(product('cutroom')).bump>0`);
+    await set('[data-fk=coupon]','FIRST20','input');
+    await click('.ck-coupon button');
+    await check('Coupon refresh preserves the name and authoritative total', `$(${q(name)}).value==='  Riley Morgan  ' && $('.ck-line.tot b').textContent===usdC(quote(product('cutroom')).total) && quote(product('cutroom')).off===300`);
+    await h.reload();
+    await check('Reload preserves product session name without leaking to Wave', `$(${q(name)}).value==='  Riley Morgan  ' && !session(product('wave')).customerName`);
+    await shot('05-checkout-guarantee.png','.ck-guarantee');
+    await ev(`window.offeredText=$('.ck-guarantee').textContent; window.totalBefore=quote(product('cutroom')).total`);
+    await click(pay); await h.sleep(220);
+    await check('Order stores trimmed name, email, unchanged total and frozen guarantee', `latestOrder().customerName==='Riley Morgan' && latestOrder().email==='riley@example.test' && latestOrder().totalCents===totalBefore && Object.isFrozen(latestOrder()) && Object.isFrozen(latestOrder().guarantee)`);
+    await check('Receipt displays the exact guarantee shown at checkout', `$('.th-receipt .ck-guarantee').textContent===offeredText`);
+    await shot('06-receipt-guarantee.png','.th-receipt .ck-guarantee');
+    await check('A receipt missing a historical snapshot shows no guarantee', `(() => { const old=clone(latestOrder()); delete old.guarantee; return !receiptView(old).html.includes('ck-guarantee'); })()`);
+    await check('Disabled terms suppress guarantee in checkout and receipt', `!checkoutBlock(product('cutroom'),{guarantee:NO_GUARANTEE}).includes('<aside class="ck-guarantee"') && !receiptView({...latestOrder(),guarantee:NO_GUARANTEE}).html.includes('<aside class="ck-guarantee"')`);
+    await ev(`setTerms('cutroom',{enabled:false}); const pg=pageById('pg_cutroom');
+      pg.draft.sections=pg.draft.sections.filter(s=>s.type!=='guarantee');
+      window.newOffer=publishPage(pg); save();`);
+    await check('Historical receipt ignores newer disabled product terms', `newOffer.ok && !liveTerms('cutroom').enabled && receiptView(latestOrder()).html.includes('30-day money-back guarantee')`);
+
+    await size(390, 850, true);
+    await open('page/cutroom');
+    await ev('window.scrollTo(0,0); watchBuybar()');
+    await check('Delayed phone bar is hidden before the selected section passes', `!!$('[data-buy-trigger]') && $('.sp-buybar').classList.contains('away')`);
+    await ev(`window.scrollTo(0,scrollY+$('[data-buy-trigger]').getBoundingClientRect().bottom+2)`);
+    await h.sleep(120);
+    await check('Scroll reveals the phone bar without price or sideways overflow', `!$('.sp-buybar').classList.contains('away') && !$('.sp-buybar [data-bar-price]') && document.documentElement.scrollWidth===390`);
+    await click('.sp-buybar [data-act=goto-checkout]');
+    await h.sleep(120);
+    await check('Buy bar opens the checkout and hides once checkout is in view', `$('#checkout').contains(document.activeElement) && $('.sp-buybar').classList.contains('away')`);
+    await ev(`$('.sp-faq').style.minHeight='1500px'; $('[data-buy-trigger]').removeAttribute('data-buy-trigger');
+      $('.sp-faq').setAttribute('data-buy-trigger',''); scrollTo(0,document.scrollingElement.scrollHeight); watchBuybar();`);
+    await check('A late trigger can reveal the bar at the bottom of the page', `!$('.sp-buybar').classList.contains('away')`);
+    await ev(`window.republish = change => { const pg=pageById('pg_cutroom'); change(pg.draft); const r=publishPage(pg); if(!r.ok) throw new Error(JSON.stringify(r)); save(); render(); scrollTo(0,0); watchBuybar(); };
+      republish(doc=>{doc.sections[0].show.m=false; doc.mobile.buyPrice=true; doc.sections.find(s=>s.type==='checkout').data.nameMode='optional';});`);
+    await check('Phone-hidden trigger falls back to immediate and price follows the quote', `!$('[data-buy-trigger]') && !$('.sp-buybar').classList.contains('away') && $('[data-bar-price]').textContent===priceLine(product('cutroom'))`);
+    await click('[data-fk=plan-month]');
+    await check('Visible phone price refreshes on plan changes', `$('[data-bar-price]').textContent===priceLine(product('cutroom')) && $('[data-bar-price]').textContent.includes('first month')`);
+    await ev(`republish(doc=>doc.sections=doc.sections.filter(s=>s.id!=='hero'))`);
+    await check('Removed trigger falls back to immediate', `!$('[data-buy-trigger]') && !$('.sp-buybar').classList.contains('away')`);
+    await check('Optional field accepts an empty name with valid email', `!!$(${q(name)}) && !$(${q(name)}).required`);
+    await click(pay); await h.sleep(210);
+    await check('Blank optional name is omitted from immutable order', `ENT().orders.length===2 && !Object.hasOwn(latestOrder(),'customerName') && !$('.ck-guarantee')`);
+    await open('page/cutroom');
+    await ev(`republish(doc=>{doc.sections.find(s=>s.type==='checkout').data.nameMode='off';}); session(product('cutroom')).customerName='Prior value';`);
+    await check('Off mode omits the field even when a name remains in the session', `!$(${q(name)})`);
+    await click(pay); await h.sleep(210);
+    await check('Off mode omits any earlier session name from the order', `ENT().orders.length===3 && !Object.hasOwn(latestOrder(),'customerName')`);
+  } catch (error) {
+    ok('Checkout suite completed', false, error.stack);
+  }
+  await h.finish();
+})().catch(error => { console.error(error); process.exit(2); });

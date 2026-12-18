@@ -115,9 +115,16 @@ const badgeMini = p => `<span class="badge sm" style="background:${p.color}">${e
 ACT.scroll = el => { const t = document.getElementById(el.dataset.v); t?.scrollIntoView({behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'start'}); t?.querySelector('input,button')?.focus({preventScroll: true}); };
 
 /* =========================== CHECKOUT (shared by listing + hosted page) =========================== */
-function checkoutBlock(p, {theme = 'light', heading = 'Complete your order', layout = 'stack', bumpOn = true, editorId} = {}) {
+const customerNameMode = value => ['optional', 'required'].includes(value) ? value : 'off';
+function checkoutGuarantee(terms, p) {
+  if (terms?.enabled !== true) return '';
+  const g = cleanTerms(terms);
+  return `<aside class="ck-guarantee">${icon('shield', 15)}<div><b>${esc(guaranteeTitle(g))}</b><p>${esc(guaranteeBody(g, p))}</p></div></aside>`;
+}
+function checkoutBlock(p, {theme = 'light', heading = 'Complete your order', layout = 'stack', bumpOn = true, editorId, nameMode = 'off', guarantee = liveTerms(p.id)} = {}) {
   const ck = session(p), o = offerOf(p), q = quote(p), r = R(), pid = `data-pid="${p.id}"`;
-  const opts = esc(JSON.stringify({theme, heading, layout, bumpOn, editorId}));
+  nameMode = customerNameMode(nameMode);
+  const opts = esc(JSON.stringify({theme, heading, layout, bumpOn, editorId, nameMode, guarantee}));
   return `<div class="ck ck-${theme} ck-${layout}" data-ck="${p.id}" data-opts="${opts}">
     <div class="ck-form">
       ${edText({edit: !!editorId}, {id: editorId}, 'heading', heading, 'h2', 'ck-h', 'Checkout heading')}
@@ -125,7 +132,8 @@ function checkoutBlock(p, {theme = 'light', heading = 'Complete your order', lay
         <label class="ck-plan"><input type="radio" name="ck-plan-${p.id}" value="once" data-fk="plan-once" ${pid} data-on="ck-plan" ${ck.plan !== 'month' ? 'checked' : ''}><span><b>One-time license</b><small>Pay once, keep it</small></span><em>${usdC(o.plans.once.cents)}</em></label>
         <label class="ck-plan"><input type="radio" name="ck-plan-${p.id}" value="month" data-fk="plan-month" ${pid} data-on="ck-plan" ${ck.plan === 'month' ? 'checked' : ''}><span><b>Monthly</b><small>Cancel anytime</small></span><em>${usdC(o.plans.month.cents)}/mo</em></label></fieldset>` : ''}
       <div class="ck-express">${btn('ck-express', 'Pay with wallet', 'b-dark', 'wallet')}${btn('ck-express', 'PayPal', 'b-paypal', 'paypal')}<small>or pay with card</small></div>
-      <label class="fld"><span>Email for your license</span><input type="email" value="${esc(ck.email)}" data-fk="email" ${pid} data-on="ck-email" autocomplete="email" aria-label="Email"></label>
+      ${nameMode !== 'off' ? `<label class="fld"><span>Full name (${nameMode})</span><input type="text" value="${esc(ck.customerName || '')}" data-fk="customerName" ${pid} data-on="ck-name" autocomplete="name" maxlength="160" ${nameMode === 'required' ? 'required' : ''}></label>` : ''}
+      <label class="fld"><span>Email for your license</span><input type="email" value="${esc(ck.email)}" data-fk="email" ${pid} data-on="ck-email" autocomplete="email" aria-label="Email" required></label>
       <div class="fld-row"><label class="fld grow"><span>Card</span><input value="4242 4242 4242 4242" inputmode="numeric" aria-label="Card number (demo)" readonly></label><label class="fld w-s"><span>Expiry</span><input value="12 / 29" readonly aria-label="Expiry (demo)"></label></div>
       ${bumpOn && o.bump ? `<label class="bump ${ck.bump ? 'on' : ''}"><input type="checkbox" data-fk="bump" ${pid} data-on="ck-bump" ${ck.bump ? 'checked' : ''}><span class="bump-b"><b>${esc(r.bumpHeadline)} · +${usdC(o.bump.cents)}</b><small>${esc(r.bumpText)} One-time charge, added to today’s total only if you tick this box.</small></span></label>` : ''}
       <form class="ck-coupon" data-on="ck-coupon" ${pid}><label class="fld grow"><span>Coupon or reward code</span><input name="code" value="${esc(ck.couponDraft ?? ck.coupon)}" data-fk="coupon" ${pid} data-on="ck-coupon-draft" placeholder="Try FIRST20"></label><button class="btn b-soft">Apply</button></form>
@@ -138,12 +146,14 @@ function checkoutBlock(p, {theme = 'light', heading = 'Complete your order', lay
       ${q.plan === 'month' ? `<p class="sm muted">Then ${usdC(o.plans.month.cents)}/month until you cancel.</p>` : ''}
       <button type="button" class="btn b-buy full" data-act="ck-pay" data-v="${p.id}" ${q.ok ? '' : 'disabled'}>${icon('lock', 15)} Pay ${usdC(q.total)} (simulated)</button>
       <p class="fine">${icon('shield', 12)} Demo checkout: no card is charged and nothing is delivered. ${cap('mock')}</p>
+      ${checkoutGuarantee(guarantee, p)}
     </div></div>`;
 }
 /* Session changes never re-render the view: the checkout block(s) for THIS product are
    swapped in place, buyer input is stored on the session, and focus/caret are restored. */
 const sessOf = el => session(product(el.dataset.pid));
 ON.input['ck-email'] = el => { sessOf(el).email = el.value; save(); };
+ON.input['ck-name'] = el => { sessOf(el).customerName = el.value.slice(0, 160); el.removeAttribute('aria-invalid'); save(); };
 ON.input['ck-coupon-draft'] = el => { sessOf(el).couponDraft = el.value; save(); };
 ON.change['ck-plan'] = el => { sessOf(el).plan = el.value; save(); refreshCheckout(el.dataset.pid); };
 ON.change['ck-bump'] = el => { sessOf(el).bump = el.checked; save(); refreshCheckout(el.dataset.pid); };
@@ -157,6 +167,7 @@ function refreshCheckout(pid) {
     const n = t.firstElementChild; if (el.id) n.id = el.id; el.replaceWith(n);
   });
   $$(`[data-bar-price="${pid}"]`).forEach(el => { el.textContent = priceLine(p) + (el.dataset.suffix || ''); });
+  scheduleBuybar();
   if (fk) {
     const root = (hostId && document.getElementById(hostId)) || document;
     const n = root.querySelector(`[data-fk="${fk}"]`) || document.querySelector(`[data-ck="${pid}"] [data-fk="${fk}"]`);
@@ -166,10 +177,17 @@ function refreshCheckout(pid) {
 Object.assign(ACT, {
   'ck-express': el => toast((el.dataset.v === 'paypal' ? 'PayPal' : 'Wallet') + ' sheet would open here (simulated) · use the Pay button to continue'),
   'ck-pay': el => {
-    if (S.studioPreview || el.closest('.st-canvas')) { toast('Preview only · publish the page to test checkout'); return; }
+    if (S.studioPreview || el.closest('.st-vp, .st-canvas')) { toast('Preview only · publish the page to test checkout'); return; }
     const p = product(el.dataset.v), s = session(p);
-    if (!/^\S+@\S+\.\S+$/.test(s.email || '')) { toast('Enter a valid email so we know where to send your license'); document.querySelector(`[data-ck="${p.id}"] [data-fk="email"]`)?.focus(); return; }
-    const order = placeOrder(p);
+    const block = el.closest('[data-ck]'), opts = JSON.parse(block.dataset.opts);
+    if (!/^\S+@\S+\.\S+$/.test(s.email || '')) { toast('Enter a valid email so we know where to send your license'); block.querySelector('[data-fk="email"]')?.focus(); return; }
+    if (!quote(p).ok) return;
+    const name = customerNameMode(opts.nameMode) === 'off' ? '' : String(s.customerName || '').trim();
+    if (opts.nameMode === 'required' && !name) {
+      const input = block.querySelector('[data-fk="customerName"]');
+      input?.setAttribute('aria-invalid', 'true'); input?.focus(); toast('Enter your full name to continue'); return;
+    }
+    const order = placeOrder(p, {customerName: name, guarantee: opts.guarantee});
     save(); go('thanks/' + order.id);
   },
 });
@@ -196,6 +214,7 @@ function receiptView(order) {
         <p>Order ${esc(order.id)} · ${usdC(order.totalCents)} · Visa •• 4242 <span class="muted">(simulated)</span></p>
         <div class="th-items">${order.lines.map(l => `<div>${icon('check', 15)} ${esc(l.key === 'base' ? order.productName + ' ' + (order.plan === 'month' ? 'monthly' : 'one-time license') : l.label)} · ${usdC(l.cents)}</div>`).join('')}${order.discountCents ? `<div>${icon('check', 15)} Discount · ${usdC(-order.discountCents)}</div>` : ''}${post.bought ? `<div>${icon('check', 15)} ${esc(p.upgrade)} add-on · purchased separately · ${usdC(order.bumpOfferCents)}</div>` : ''}</div>
         <div class="row-a">${btn('th-access', icon('download', 15) + ' Open ' + esc(order.productName), 'b-brand')}<span class="muted sm">License and download link sent to ${esc(order.email)} (simulated)</span></div>
+        ${checkoutGuarantee(order.guarantee, {...p, name: order.productName, maker: order.productMaker || p.maker})}
         <p class="fine">Your purchase is complete and nothing below changes it. ${cap('exists', 'receipt-first exists today')}</p>
       </section>
       ${eligible ? recoveryCard(last, r, false) : ''}

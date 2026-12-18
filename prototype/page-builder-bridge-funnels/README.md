@@ -237,6 +237,16 @@ From the prototype folder, run `node tests/offers.cjs`. Add `--screenshots scree
 
 From this folder, run `node tests/layout-freedom.cjs --screenshots screenshots/layout-freedom` for the focused browser checks and walkthrough. Compare the untouched seeded and starter pages with `node tests/capture-baseline.cjs - screenshots/layout-freedom/baseline`.
 
+### Universal Studio Build 9 — Checkout Customization
+
+Select **Checkout** in seller Studio to configure **Full name**, promotional price elements and the phone buy bar. New checkouts start in a single column with an optional name. Published checkouts without a saved name setting keep the field off. A required name must contain text. Email remains required and drives license delivery and attribution. Names stay in the product and offer session during checkout edits. A supplied name is saved on the simulated order when the field is enabled.
+
+The phone buy bar can show the live quote or omit the price. Choose **Immediately** or a section whose bottom must pass the top of the phone viewport. If the section is too close to the end to pass the top, the bar can appear at the end of the page. Removed or phone-hidden sections fall back to Immediately. The bar steps aside when checkout is in view. Use **Preview draft** on Phone to test timing. Hiding promotional price elements leaves ordinary authored copy and checkout totals intact. The inspector flags USD amounts in visible managed price elements that differ from the matching base offer. Review ordinary prose and custom button labels separately.
+
+Checkout shows the applicable product guarantee, and the receipt shows the terms recorded with that order. Disabled guarantees and older orders without a guarantee snapshot have no guarantee block. The field and guarantee block are the intended visual differences in the seller baseline.
+
+Run `node tests/checkout-customization.cjs --screenshots screenshots/checkout-customization` from this folder for the browser checks and walkthrough.
+
 ## Commercial decisions and remaining scope
 
 Stated by the Head Coach. The prototype phase notes above identify the features currently implemented.

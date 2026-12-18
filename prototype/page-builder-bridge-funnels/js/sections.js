@@ -97,6 +97,7 @@ function renderBullets(s, x, data, key, attrs, id = '') {
 }
 function renderExtraElement(s, x, node) {
   const {id, t} = node, d = extraContent(s, id), a = elementAttrs(s, x, id);
+  if (t === 'price' && x.hidePromoPrice) return '';
   const key = extraField(id, 'text'), label = ELEMENTS[t].label;
   if (t === 'picture') {
     const picture = renderPicture({type: 'image', data: d}, x);
@@ -126,13 +127,14 @@ function renderHero(s, x) {
       ['d', 'm'].every(v => elementVisible(button, v) === elementVisible(price, v)) &&
       {label: d.cta, separator: d.priceSeparator || ' · ', price: d.price}
     : parsedHeroPrice(s, x.pageType);
-  const combined = inlinePrice && (x.edit || rtPlain(inlinePrice.label).trim()) ? inlinePrice : null;
+  const combined = !x.hidePromoPrice && inlinePrice && (x.edit || rtPlain(inlinePrice.label).trim()) ? inlinePrice : null;
+  const ctaLabel = x.hidePromoPrice && !explicit ? parsedHeroPrice(s, x.pageType)?.label ?? d.cta : d.cta;
   const markup = elementMarkup(s, x, {
     eyebrow: a => edText(x, s, 'eyebrow', d.eyebrow, 'div', 'sp-eyebrow', 'Small heading', a),
     headline: a => edHead(x, s, 'headline', d.headline, x.mainElement === 'headline' ? 'h1' : 'h2', x.mainElement === 'headline' ? '' : 'sp-hero-headline', 'Main headline', a),
     sub: a => edRich(x, s, 'sub', 'sp-lead', 'Subheadline', a),
-    cta: a => edBtn(x, s, 'cta', 'big', a, combined),
-    price: a => price && !combined ? edText(x, s, 'price', d.price, 'span', 'sp-promo-price', 'Promotional price', a) : '',
+    cta: a => edBtn(x, s, 'cta', 'big', a, combined, ctaLabel),
+    price: a => price && !combined && !x.hidePromoPrice ? edText(x, s, 'price', d.price, 'span', 'sp-promo-price', 'Promotional price', a) : '',
     trust: a => x.bridge ? '' : `<small class="sp-trust"${a}>${icon('shield', 13)} ${x.edit || Object.hasOwn(d, 'trust') ? edText(x, s, 'trust', d.trust ?? trustLineFor(x.terms), 'span', '', 'Trust line') : esc(trustLineFor(x.terms))}</small>`,
     art: a => withArt ? `<div class="sp-hero-art"${a}>${renderPicture(s, x)}</div>` : '',
   });
@@ -251,11 +253,11 @@ const SECTIONS = {
   },
   checkout: {
     label: 'Checkout', icon: 'cart', group: 'Sell', desc: 'The order form for this page’s product', max: 1,
-    fields: [{kind: 'product'}, {k: 'heading', kind: 'text', label: 'Heading'}, {k: 'layout', kind: 'select', label: 'Layout', options: [['split', 'Form + order summary'], ['stack', 'Single column']]}, {kind: 'bump'}],
-    defaults: p => ({heading: 'Get ' + p.name, layout: 'stack', bump: true}),
+    fields: [{kind: 'product'}, {k: 'heading', kind: 'text', label: 'Heading'}, {k: 'layout', kind: 'select', label: 'Layout', options: [['split', 'Form + order summary'], ['stack', 'Single column']]}, {kind: 'checkout-options'}, {kind: 'bump'}],
+    defaults: p => ({heading: 'Get ' + p.name, layout: 'stack', bump: true, nameMode: 'optional'}),
     render(s, x) {
       if (x.thumb) return `<div class="sp-w"><div class="sp-ckmock"><b${rtLineAttr(s.data.heading)}>${rtLineHTML(s.data.heading)}</b><span>${esc(x.p.name)} · $${x.p.price}</span><i></i><i></i><span class="sp-btn">Pay $${x.p.price}</span></div></div>`;
-      return `<div class="sp-w" id="${x.ckId}" data-ckw>${checkoutBlock(x.p, {theme: x.dark ? 'dark' : 'light', heading: s.data.heading, layout: s.data.layout, bumpOn: s.data.bump, editorId: x.edit ? s.id : undefined})}</div>`;
+      return `<div class="sp-w" id="${x.ckId}" data-ckw>${checkoutBlock(x.p, {theme: x.dark ? 'dark' : 'light', heading: s.data.heading, layout: s.data.layout, bumpOn: s.data.bump, editorId: x.edit ? s.id : undefined, nameMode: s.data.nameMode, guarantee: x.terms})}</div>`;
     },
   },
   guarantee: {
@@ -333,6 +335,8 @@ function renderPage(doc, {edit = false, device = 'd', thumb = false, bridge = nu
   const st = doc.mobile.checkoutAfter;
   const moved = st && st !== 'same' && doc.sections.some(s => s.id === st && (s.type !== 'guarantee' || terms.enabled || edit));   // never follow a section that is not shown
   const ck = !bridge && doc.sections.find(s => s.type === 'checkout');
+  const trigger = ck && doc.sections.find(s => s.id === doc.mobile.buyAfter && buybarSection(s, terms));
+  const hidePromoPrice = ck && ck.data.promoPrice === 'hide';
   const pageType = bridge ? 'bridge' : 'sales';
   const out = [];
   let mainHeading = false;
@@ -343,7 +347,7 @@ function renderPage(doc, {edit = false, device = 'd', thumb = false, bridge = nu
     const mainElement = !mainHeading && sectionElements(s, pageType).find(node => node.t === 'headline' &&
       (node.extra || s.type === 'hero') && ['d', 'm'].some(v => s.show[v] && layoutElementVisible(s, pageType, node, v)))?.id;
     if (mainElement) mainHeading = true;
-    const context = {p, doc, edit, device, thumb, bridge, preview, pageDark: dark, lightBrand: !!brandInk, ckId: 'checkout', index: i, pageType, mainElement, terms, legacyTerms};
+    const context = {p, doc, edit, device, thumb, bridge, preview, pageDark: dark, lightBrand: !!brandInk, ckId: 'checkout', index: i, pageType, mainElement, terms, legacyTerms, hidePromoPrice, buyTrigger: s === trigger};
     out.push(wrapSec(s, cls, context));
     if (moved && s.id === st && ck) out.push(wrapSec(ck, ' only-m' + (ck.show.m ? '' : ' hide-m'), {...context, ckId: 'checkout-m', clone: true}));
   });
@@ -356,13 +360,21 @@ function renderPage(doc, {edit = false, device = 'd', thumb = false, bridge = nu
   return `<div class="${cls}" style="${esc(style)}">
     <div class="sp-sheet">${legacyDisclosure ? disclosure : ''}${out.join('')}${bridge && doc.vendorGuarantee === true ? vendorGuarantee({p, terms}) : ''}${legacyDisclosure ? '' : disclosure}
     ${thumb ? '' : `<footer class="sp-foot"><span>${bridge ? 'Affiliate page by ' + esc(findAffiliate(bridge.owner.id).name) : '© 2026 ' + esc(p.maker)} · Demo page${!bridge && doc.sections.some(s => s.type === 'testimonials') ? ' with fictional testimonials' : ''}</span><span>${logoMark(14)} ${bridge ? 'Hosted by DistroBooth' : 'Checkout by DistroBooth'}</span></footer>`}</div>
-    ${doc.mobile.stickyBar && ck && !thumb ? `<div class="sp-buybar"><div><b>${esc(p.name)}</b><small data-bar-price="${p.id}" data-suffix="${terms.enabled ? esc(' · ' + guaranteeShort(terms)) : ''}">${priceLine(p)}${terms.enabled ? esc(' · ' + guaranteeShort(terms)) : ''}</small></div><a class="sp-btn" href="#checkout" data-act="goto-checkout">Buy now</a></div>` : ''}
+    ${doc.mobile.stickyBar && ck && ck.show.m && !thumb ? renderBuybar(p, terms, doc.mobile.buyPrice !== false, !!trigger && !edit) : ''}
   </div>`;
+}
+const buybarSection = (s, terms) => s.type !== 'checkout' && s.show.m && pageAllowsSection('sales', s.type) &&
+  (s.type !== 'guarantee' || terms.enabled);
+function renderBuybar(p, terms, showPrice, delayed) {
+  const guarantee = guaranteeShort(terms);
+  const detail = showPrice ? `<small data-bar-price="${p.id}" data-suffix="${guarantee ? esc(' · ' + guarantee) : ''}">${priceLine(p)}${guarantee ? esc(' · ' + guarantee) : ''}</small>`
+    : guarantee ? `<small>${esc(guarantee)}</small>` : '';
+  return `<div class="sp-buybar${delayed ? ' away' : ''}"><div><b>${esc(p.name)}</b>${detail}</div><a class="sp-btn" href="#checkout" data-act="goto-checkout">Buy now</a></div>`;
 }
 function wrapSec(s, cls, c) {
   const reg = SECTIONS[s.type], sty = styleOf(s), tone = sectionTone(sty, c.pageDark, c.lightBrand);
   const custom = validHex(sty.bgc) ? sty.bgc : null, paint = custom ? ` style="--sec-bg:${custom}"` : '';
-  const x = {p: c.p, doc: c.doc, edit: c.edit && !c.clone, device: c.device, thumb: c.thumb, bridge: c.bridge, preview: c.preview, dark: tone, ckId: c.ckId, pageType: c.pageType, mainElement: c.mainElement, terms: c.terms, legacyTerms: c.legacyTerms};
+  const x = {p: c.p, doc: c.doc, edit: c.edit && !c.clone, device: c.device, thumb: c.thumb, bridge: c.bridge, preview: c.preview, dark: tone, ckId: c.ckId, pageType: c.pageType, mainElement: c.mainElement, terms: c.terms, legacyTerms: c.legacyTerms, hidePromoPrice: c.hidePromoPrice};
   let inner = reg.render(s, x);
   if (sty.box === 'card' || sty.border) inner = `<div class="sp-box${sty.box === 'card' ? ' sp-box-card' : ''}${sty.border ? ' sp-box-line' : ''}">${inner}</div>`;
   cls += custom ? ' sp-bg-custom' : Object.hasOwn(SEC_BG, sty.bg) ? ` sp-bg-${sty.bg}` : '';
@@ -370,7 +382,7 @@ function wrapSec(s, cls, c) {
   if (sty.box === 'card') cls += ' sp-has-card';
   if (sty.pad !== 'm') cls += ' sp-pad-' + sty.pad;
   if (sty.align) cls += ' sp-al-' + sty.align;
-  if (!c.edit) return `<section class="sp-s sp-${s.type}${cls}"${paint}>${inner}</section>`;
+  if (!c.edit) return `<section class="sp-s sp-${s.type}${cls}"${paint}${c.buyTrigger ? ' data-buy-trigger' : ''}>${inner}</section>`;
   const hidden = (c.device === 'm' && !s.show.m) || (c.device === 'd' && !s.show.d);
   const label = `${icon(reg.icon, 12)} ${reg.label}${c.clone ? ' · mobile position' : ''}${hidden ? ' · hidden on ' + (c.device === 'm' ? 'mobile' : 'desktop') : ''}`;
   const n = c.doc.sections.length, i = c.index;
@@ -430,7 +442,7 @@ const baseDoc = (p, theme, layout) => ({
 const TEMPLATES = {
   starter: {
     name: 'Quick start', version: 1, desc: 'Headline, bullets, checkout and guarantee. Ready to publish as is.',
-    build: p => { const d = pageForProduct(p); d.sections.forEach(s => { s.id = nid(); }); d.sections.find(s => s.type === 'checkout').data.layout = 'stack'; return d; },
+    build: p => { const d = pageForProduct(p); d.sections.forEach(s => { s.id = nid(); }); Object.assign(d.sections.find(s => s.type === 'checkout').data, {layout: 'stack', nameMode: 'optional'}); return d; },
   },
   classic: {
     name: 'Classic long-form', version: 1, desc: 'Story, proof and questions, then checkout. Room to make your case.',
@@ -442,7 +454,7 @@ const TEMPLATES = {
         sec('bullets', {heading: 'What you get', items: [noDot(p.line), noDot(p.perks), 'Works in a modern browser', 'One-time license · lifetime updates', ...(g.enabled ? [guaranteeTitle(g)] : [])]}),
         sec('benefits', {heading: `A simple way to buy ${p.name}`, items: [{t: 'Pay once', b: p.plan ? `$${p.price} one time, or $${p.plan} a month if you prefer.` : `$${p.price} one time. No subscription.`}, {t: 'Keep it current', b: 'Lifetime updates are part of the license.'}, ...(g.enabled ? [standardDays(g) ? {t: 'Change your mind', b: `${p.maker} refunds you in full within ${g.days} days.`} : {t: guaranteeTitle(g), b: guaranteeBody(g, p)}] : [])]}),
         sec('testimonials', {heading: 'What customers say', items: quoteNotes(3)}, {style: {bg: 'white'}}),
-        sec('checkout', {heading: `Get ${p.name} today`, layout: 'stack', bump: true}, {style: {bg: 'sand'}}),
+        sec('checkout', {...secDefault('checkout', p), heading: `Get ${p.name} today`}, {style: {bg: 'sand'}}),
         ...templateGuarantee(p, g, '', rt(P(`Try ${p.name} on real work. If it isn’t right for you, email ${p.maker} within ${g.days} days for a full refund.`))),
         sec('faq', {heading: 'Questions', items: factFaq(p)}),
       ];
@@ -460,7 +472,7 @@ const TEMPLATES = {
         sec('text', {heading: 'The short version', body: rt(P('[Write two sentences on who this is for and why now.]'), LI(noDot(p.perks)), LI('Works in a modern browser'), ...(g.enabled ? [LI(`Backed by a ${guaranteeShort(g)}`)] : []), P({text: `Get ${p.name} now`, link: '@checkout', b: 1}))}),
         sec('testimonials', {heading: 'In their words', items: quoteNotes(1)}),
         sec('cta', {heading: 'Ready when you are', sub: rt(P(changeOfMind(p, g))), button: `Get ${p.name}`}, {style: {bg: 'brand', box: 'card'}}),
-        sec('checkout', {heading: `Get ${p.name}`, layout: 'stack', bump: true}),
+        sec('checkout', secDefault('checkout', p)),
         ...templateGuarantee(p, g, 'Our promise', rt(P(`If ${p.name} isn’t right for you, email ${p.maker} within ${g.days} days for a full refund.`))),
         sec('faq', {heading: 'Questions', items: factFaq(p)}),
       ];
@@ -479,7 +491,7 @@ const TEMPLATES = {
         sec('testimonials', {heading: 'Customer stories', items: quoteNotes(2)}),
         sec('cta', {heading: `Start with ${p.name} today`, sub: rt(P(g.enabled ? `One price, with a ${guaranteeTitle(g)}.` : 'One price.')), button: `Get ${p.name} · $${p.price}`}, {style: {bg: 'ink'}}),
         sec('bullets', {heading: 'Included', items: [noDot(p.perks), 'Works in a modern browser', 'One-time license · lifetime updates']}),
-        sec('checkout', {heading: `Get ${p.name}`, layout: 'stack', bump: true}, {style: {bg: 'tint'}}),
+        sec('checkout', secDefault('checkout', p), {style: {bg: 'tint'}}),
         sec('faq', {heading: 'Questions', items: factFaq(p)}),
       ];
       return d;

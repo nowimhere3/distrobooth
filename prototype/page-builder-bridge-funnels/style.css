@@ -3752,6 +3752,19 @@ details.how .p-rules {
 }
 
 /* shared checkout block */
+.ck-guarantee {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  padding: 10px 0 0;
+  margin: 12px 0;
+  border-top: 1px solid currentColor;
+  font-size: 13px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+.ck-guarantee svg { flex: none; margin-top: 2px; }
+.ck-guarantee p { margin: 2px 0 0; }
 .ck.ck-light,
 .ck.ck-dark {
   border-radius: 18px;

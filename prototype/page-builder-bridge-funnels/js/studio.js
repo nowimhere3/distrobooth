@@ -98,10 +98,20 @@ ACT['goto-checkout'] = el => {
   t.querySelector('input,button')?.focus({preventScroll: true});
 };
 function watchBuybar() {
-  const bar = $('.sp-buybar'); if (!bar || !('IntersectionObserver' in window)) return;
-  const io = new IntersectionObserver(es => { bar.classList.toggle('away', es.some(e => e.isIntersecting)); }, {threshold: .15});
-  $$('#checkout,#checkout-m').forEach(el => io.observe(el));
+  const bar = $('.hosted .sp-buybar'); if (!bar) return;
+  const root = bar.closest('.sp'), trigger = $('[data-buy-trigger]', root), checkout = visibleCheckout(root);
+  const bounds = checkout?.getBoundingClientRect();
+  const atEnd = $('.sp-sheet', root).getBoundingClientRect().bottom <= innerHeight + 1;
+  const waiting = trigger?.getClientRects().length && trigger.getBoundingClientRect().bottom > 0 && !atEnd;
+  bar.classList.toggle('away', !bounds || !!waiting || (bounds.bottom > 0 && bounds.top < innerHeight));
 }
+let buybarFrame;
+function scheduleBuybar() {
+  cancelAnimationFrame(buybarFrame);
+  buybarFrame = requestAnimationFrame(watchBuybar);
+}
+window.addEventListener('scroll', scheduleBuybar, {passive: true});
+window.addEventListener('resize', scheduleBuybar);
 
 /* =========================== STUDIO =========================== */
 /* Layout: header (page, status, device, publish) · left: Sections / Design / Mobile / Listing · centre: formatting bar + the page
@@ -519,6 +529,38 @@ function inspectorFields(s, reg, node = null) {
     (f.kind === 'import' && keys.has('items')) || (!node && s.type === 'hero' && f.k === 'align')) : reg.fields;
   return bridgePage(pg) ? fields.filter(f => f.k !== 'price' && f.k !== 'trust').map(f => f.hint ? {...f, hint: 'This button always opens the vendor’s approved product page.'} : f) : fields;
 }
+function promotionalAmounts(doc, p) {
+  const plans = offerOf(p).plans;
+  const texts = doc.sections.flatMap(s => {
+    const visible = ['d', 'm'].filter(device => s.show[device]);
+    const extras = sectionElements(s, 'sales').filter(node => node.extra && node.t === 'price' &&
+      visible.some(device => layoutElementVisible(s, 'sales', node, device)));
+    const price = s.type === 'hero' && visible.some(device => renderedField(s, 'sales', 'price', device))
+      ? parsedHeroPrice(s, 'sales')?.price : '';
+    return [price, ...extras.map(node => extraContent(s, node.id).text)];
+  });
+  const prices = texts.flatMap(text => [...rtPlain(text).matchAll(/\$([\d,]+(?:\.\d{1,2})?)(?:\s*(\/\s*mo(?:nth)?\b|per month\b|a month\b|monthly\b))?/gi)]);
+  return [...new Set(prices.filter(([, amount, monthly]) =>
+    Math.round(Number(amount.replaceAll(',', '')) * 100) !== plans[monthly ? 'month' : 'once']?.cents).map(m => m[0]))];
+}
+function checkoutOptions(s) {
+  const doc = PAGE(), p = studioProduct(curPage()), mobile = doc.mobile;
+  const choices = [['', 'Immediately'], ...doc.sections.filter(section => buybarSection(section, productTerms(p.id)))
+    .map(section => [section.id, 'After ' + SECTIONS[section.type].label.toLowerCase() + ' · ' + sectionTitle(section).slice(0, 30)])];
+  const selected = choices.some(([id]) => id === mobile.buyAfter) ? mobile.buyAfter : '';
+  const amounts = promotionalAmounts(doc, p);
+  return `<div class="st-grp"><b>Customer information</b>${insField(s, {kind: 'select', k: 'nameMode', label: 'Full name', options: [['off','Off'], ['optional','Optional'], ['required','Required']]})}
+    <small class="fine">Email for license delivery is required.</small></div>
+    <div class="st-grp"><b>Price presentation</b>
+    ${insField(s, {kind: 'select', k: 'promoPrice', label: 'Promotional price elements', options: [['show','Show'], ['hide','Hide']]})}
+    <p class="fine" data-price-note>${amounts.length && s.data.promoPrice !== 'hide' ? `<strong>Check the typed price.</strong> ${esc(amounts.join(', '))} differs from the matching offer price. ` : ''}
+      Typed prices in page copy are separate from the checkout total. Check ordinary text and button labels too.</p>
+    <div class="checks">${toggle('st-mob', mobile.stickyBar, 'Phone buy bar', 'stickyBar')}
+      ${toggle('st-buy-price', mobile.buyPrice !== false, 'Show price in phone buy bar')}</div>
+    <label class="fld"><span>Phone buy bar appears</span><select data-on="st-buy-after">${choices.map(([id, label]) =>
+      `<option value="${esc(id)}"${id === selected ? ' selected' : ''}>${esc(label)}</option>`).join('')}</select></label>
+    <p class="fine">The bar appears after the selected section passes, or at the end of the page. A removed or phone-hidden section falls back to Immediately. Test timing in Preview draft.</p></div>`;
+}
 function insField(s, f, path = f.k) {
   const price = path === 'cta' || path === 'price' ? parsedHeroPrice(s, curPage().type) : null;
   let val = path ? price?.[path === 'cta' ? 'label' : 'price'] ?? getPath(s.data, path) : undefined;
@@ -532,6 +574,7 @@ function insField(s, f, path = f.k) {
   const hint = f.hint ? `<small class="muted">${esc(f.hint)}</small>` : '';
   const dk = `data-k="${esc(path)}"`;
   switch (f.kind) {
+    case 'checkout-options': return checkoutOptions(s);
     case 'text': return `<label class="fld"><span>${esc(f.label)}</span><input value="${esc(rtPlain(val))}" data-on="st-f" ${dk} ${f.placeholder ? `placeholder="${esc(f.placeholder)}"` : ''}>${hint}</label>`;
     case 'para': return `<label class="fld"><span>${esc(f.label)}</span><textarea rows="${f.rows || 3}" data-on="st-f" ${dk}>${esc(rtPlain(val))}</textarea>${hint}</label>`;
     case 'number': return `<label class="fld"><span>${esc(f.label)}</span><input type="number" min="${f.min ?? ''}" max="${f.max ?? ''}" value="${esc(rtPlain(val))}" data-on="st-f" ${dk}></label>`;
@@ -753,7 +796,7 @@ ON.change['st-fsel'] = el => {
   const s = SEL(); if (!s) return;
   const k = el.dataset.k;
   setPath(s.data, k, el.value); saveStudio(); refreshCanvas();
-  if (k === imageModeKey(s) || (k.startsWith(EXTRA_CONTENT + '.') && k.endsWith('.style'))) refreshPanels({left: false});
+  if (k === imageModeKey(s) || k === 'promoPrice' || (k.startsWith(EXTRA_CONTENT + '.') && k.endsWith('.style'))) refreshPanels({left: false});
   else syncChrome();
 };
 ON.input['st-media-url'] = el => {
@@ -932,6 +975,12 @@ ON.change['st-page'] = el => {
   S.studio.pageId = pg.id; save(); render();
 };
 ON.change['st-ckafter'] = el => { if (!bridgePage(curPage())) { PAGE().mobile.checkoutAfter = el.value; saveStudio(); studioRefresh(); } };
+ON.change['st-buy-after'] = el => {
+  if (SEL()?.type !== 'checkout' || bridgePage(curPage())) return;
+  if (el.value && !PAGE().sections.some(s => s.id === el.value && buybarSection(s, productTerms(PAGE().product)))) return;
+  if (el.value) PAGE().mobile.buyAfter = el.value; else delete PAGE().mobile.buyAfter;
+  saveStudio(); studioRefresh();
+};
 ON.change['st-page-font'] = el => {
   const k = el.dataset.k, value = el.value, theme = PAGE().theme;
   if (!Object.hasOwn(FONTS, value)) return;
@@ -1173,6 +1222,12 @@ Object.assign(ACT, {
   'st-sty': el => { const s = SEL(); if (!s) return; if (el.dataset.k === 'bg') setOpt(s, 'style', 'bgc', '', STYLE_DEFAULT); setOpt(s, 'style', el.dataset.k, el.dataset.v, STYLE_DEFAULT); saveStudio(); studioRefresh({left: false}); },
   'st-sty-t': el => { const s = SEL(); if (!s) return; const k = el.dataset.v; setOpt(s, 'style', k, !styleOf(s)[k], STYLE_DEFAULT); saveStudio(); studioRefresh({left: false}); },
   'st-mob': el => { const m = PAGE().mobile; m[el.dataset.v] = !m[el.dataset.v]; saveStudio(); studioRefresh(); },
+  'st-buy-price': () => {
+    if (SEL()?.type !== 'checkout' || bridgePage(curPage())) return;
+    const m = PAGE().mobile;
+    if (m.buyPrice === false) delete m.buyPrice; else m.buyPrice = false;
+    saveStudio(); studioRefresh();
+  },
   'st-terms-on': () => {
     const pg = curPage();
     if (pg && changeTerms({enabled: !storedTerms(pg.draft.product).enabled})) studioRefresh();
