@@ -46,8 +46,8 @@ const q = JSON.stringify;
     await check('Simple new-page flow asks only for the eligible product', `!!$('#np-prod') && !$('.np-tpls')`);
     await act('st-new-ok');
     const id = await ev('curPage().id');
-    await check('New starter uses only Headline, What you get and checkout', `PAGE().sections.map(s=>s.type).join() === 'hero,bullets,checkout' &&
-      PAGE().sections[0].els.map(n=>n.id).join() === 'headline,sub' && !PAGE().mobile.stickyBar && !$('.st-vp img,.st-vp .sp-video,.st-vp .sp-trust,.st-vp .sp-eyebrow')`);
+    await check('New starter uses only Headline, Video, What you get and checkout', `PAGE().sections.map(s=>s.type).join() === 'hero,video,bullets,checkout' &&
+      PAGE().sections[0].els.map(n=>n.id).join() === 'headline,sub' && !PAGE().mobile.stickyBar && !$('.st-vp img,.st-vp iframe,.st-vp .sp-trust,.st-vp .sp-eyebrow')`);
     await check('Starter sets centered content, left-aligned bullets and checkout defaults', `(() => {
       const mid=el=>{const r=el.getBoundingClientRect();return r.left+r.width/2;};
       const list=$('.st-vp .sp-bul'), section=$('.st-vp .sp-bullets');
@@ -74,19 +74,21 @@ const q = JSON.stringify;
       modeRoundTrip.text===getSelection().toString() && modeRoundTrip.doc===JSON.stringify(PAGE()) &&
       modeRoundTrip.sel===JSON.stringify(selectionState()) && modeRoundTrip.steps===getDraftHistory(curPage()).undo.length &&
       S.studio.device===modeRoundTrip.device && document.activeElement===$(${q(hero)})`);
-    await ev(`selectSection(PAGE().sections[1].id,{scroll:true})`); await h.sleep(160);
+    await ev(`selectSection(PAGE().sections[2].id,{scroll:true})`); await h.sleep(160);
     await edit(bullet,'Capture notes without leaving the project');
     await h.key('Enter'); await h.type('Find decisions and next steps later');
-    await check('Enter adds a second editable bullet without opening settings', `PAGE().sections[1].data.items.map(rtPlain).join('|')==='Capture notes without leaving the project|Find decisions and next steps later' &&
+    await check('Enter adds a second editable bullet without opening settings', `PAGE().sections[2].data.items.map(rtPlain).slice(0,2).join('|')==='Capture notes without leaving the project|Find decisions and next steps later' && PAGE().sections[2].data.items.length===4 &&
       !$('.st-right').getClientRects().length`);
     await shot('03-edit-bullets.png');
     await act('st-save-draft');
-    await check('Save persists the copy without publishing', `curPage().published===null && JSON.parse(localStorage.getItem(STORE_KEY)).pages.byId[${q(id)}].draft.sections[1].data.items.length===2`);
+    await check('Save persists the copy without publishing', `curPage().published===null && JSON.parse(localStorage.getItem(STORE_KEY)).pages.byId[${q(id)}].draft.sections[2].data.items.length===4`);
     await click('.st-top a[href*="preview=1"]'); await h.sleep(210);
     await check('Draft preview renders the edited headline without an empty supporting paragraph', `!!$('.pv-bar') && $('.sp h1').textContent==='Keep every project note in one place' && !$('.sp-hero .sp-lead')`);
     await act('pv-back'); await h.sleep(200);
+    await check('Unwritten placeholder benefits block publishing', `!publishPage(curPage()).ok && !curPage().published`);
+    await ev(`PAGE().sections[2].data.items.length=2; saveStudio(); render()`); await h.sleep(120);
     await act('st-publish'); await click('#modal [data-act=close-modal]');
-    await check('Minimal draft can publish without opening settings', `curPage().published===1 && !!publishedRev(curPage()).doc.sections[2] && Object.isFrozen(publishedRev(curPage()).doc)`);
+    await check('Minimal draft can publish without opening settings', `curPage().published===1 && !!publishedRev(curPage()).doc.sections[3] && Object.isFrozen(publishedRev(curPage()).doc)`);
     await ev(`selectSection(PAGE().sections[0].id,{scroll:true}); window.beforeLayout=JSON.stringify(PAGE());`);
     await act('st-simple-settings');
     await check('Simple opens compact section settings without row controls', `$('.st-right').getClientRects().length && !!$('[data-on=st-simple-columns]') && !$('[data-act=st-row-add]')`);

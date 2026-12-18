@@ -1,6 +1,26 @@
 # DistroBooth · Page Builder, Bridge Pages & Funnels (Interactive Prototype)
 
-> **Branch:** `feature/page-builder-bridge-funnels` (from approved V2 checkpoint `d29504f`). This folder is a copy of `prototype/opus-one-page-update/`. The V2 prototype and `site/` marketplace remain separate. The latest addition is **Affiliate Bridge Pages Foundation**.
+> **Branch:** `feature/page-builder-bridge-funnels` (from approved V2 checkpoint `d29504f`). This folder is a copy of `prototype/opus-one-page-update/`. The V2 prototype and `site/` marketplace remain separate. The latest addition is **Decorative Typography** (`DistroBooth 1.4 - Decorative Typography`).
+
+## Preview Versioning - Mandatory Agent Rule
+
+Active preview title: **`DistroBooth 1.4 - Decorative Typography`**
+
+Every agent working on the active DistroBooth prototype must follow these rules:
+
+- **Advance on milestones:** Every approved major feature milestone must advance the active preview version. Smaller approved upgrades may increment the patch version.
+- **Format:** Use `DistroBooth X.Y.Z - Milestone Name`. Omit the patch number when it is zero (for example, `DistroBooth 1.3 - Sales Resources`).
+- **Keep labels in sync:** Update the HTML document `<title>` in `index.html` and any existing internal version label together. (In this prototype, the top bar brand label in `js/core.js` reads `document.title` automatically.)
+- **Record in reports:** Record the new version in the Build report and include preview version verification in future milestone completion reports.
+- **Preserve structure and state:** Do not rename the prototype directory, do not duplicate the application, preserve historical previews (such as `site/index.html` and `prototype/opus-one-page-update/index.html`), and do not change routes or storage keys.
+- **Authority:** The Head Coach determines major milestone names and version numbers.
+- **Refresh Sideline Coach Preview:** After updating the `<title>`, refresh or re-open Sideline Coach's Preview selector so it re-discovers the updated HTML title.
+
+## Decorative Typography (1.4)
+
+Select text, open **Accents** in the formatting toolbar and choose a hand-drawn underline, circle, box or strikethrough, then optionally its colour. Accents are stored as `acc` and `accColor` on rich-text runs and drawn by `js/accents.js` into an overlay, never into saved or editable text. A wrapped circle or box is drawn once per line. Uses [Rough Notation](https://github.com/rough-stuff/rough-notation) 0.5.1, vendored in `vendor/rough-notation/` with its MIT notices (including the Rough.js code it contains); no network requests. Test: `node tests/accents.cjs`.
+
+A new sales page (Simple Studio, or "Simple page" in Advanced) starts with four sections: Headline, Video, Bullet points and Checkout. Everything else is added by the seller. Test: `node tests/starter.cjs`.
 
 ## Foundation Integrity A: checkout, quote, order and receipt
 
@@ -144,7 +164,7 @@ Run `node prototype/page-builder-bridge-funnels/tests/affiliate.cjs` from `distr
 
 Serve `distrobooth-main` over loopback HTTP with `python -m http.server 8080 --bind 127.0.0.1`. Open [seller Studio](http://127.0.0.1:8080/prototype/page-builder-bridge-funnels/index.html#/seller/studio) or [Affiliate workspace](http://127.0.0.1:8080/prototype/page-builder-bridge-funnels/index.html#/a/home). Start or open a bridge draft to use the same Studio.
 
-- Select a **Video** section, paste a YouTube, Vimeo or Loom HTTPS video link, then select **Test video**. Existing video captions stay editable. The canvas shows a local cover and Test opens a separate player. With autoplay off, draft previews and published pages contact the provider only after Play. Optional autoplay starts muted after more than half of a cover becomes visible, once per rendered page. Reduced-motion visitors keep the cover. Provider permissions and browser policy can still affect playback.
+- Select a **Video** section, paste a YouTube, Vimeo or Loom HTTPS video link, then select **Play video** on the canvas (or **Test video** in the settings). **Play button text** changes the wording on the cover; the cover no longer names the provider, and a video section without a link is left off the live page. Existing video captions stay editable. The canvas shows a local cover and Test opens a separate player. With autoplay off, draft previews and published pages contact the provider only after Play. Optional autoplay starts muted after more than half of a cover becomes visible, once per rendered page. Reduced-motion visitors keep the cover. Provider permissions and browser policy can still affect playback.
 - Select an **Image** section or **Headline**, choose **Hosted image**, and paste a direct HTTPS image URL. Enter alternative text or choose **Decorative image**, then set width and alignment. Images preserve their aspect ratio, load lazily, and omit the referrer. If the host rejects the request, the public page shows the alternative text. Built-in art and gradients remain available.
 - Publish to apply media changes to the live revision. Draft replacements and removals leave earlier revisions intact. The provider must allow embedding. Use HTTP on localhost for testing, since YouTube requires an identifying referrer and file URLs do not provide one. Native uploads remain outside this prototype.
 - Run `node tests/media.cjs` from this prototype folder for intercepted browser coverage. Run `node tests/capture-baseline.cjs - screenshots/working-media/baseline-defcb45` to compare the seeded and starter views to the checkpoint. To capture a new baseline, pass an output directory instead of `-` and omit the comparison directory.
@@ -320,3 +340,7 @@ You can also open `prototype/page-builder-bridge-funnels/index.html` directly in
 - **Categorical sources (`DEMO.SOURCES`):** `#338ced` (Direct message), `#e76624` (Email), `#00a888` (Community), `#d28e05` (Social post), `#e24d8b` (QR / in person) — five distinct dark-surface categorical slots.
 - **Ordinal progression (`RAMP`):** `#8a4433` → `#b04f33` → `#d2603a` → `#e88466` → `#f4b19c` (single-hue terracotta ramp aligned with `--accent: #d54224`), paired with `#6f747b` (`GRAY`) for raw/unverified baselines.
 - **Accessible alternatives:** Every primary chart includes an expandable **Table view** (`<details class="tv">`), keyboard-focusable tooltips (`data-tip`), `prefers-reduced-motion` support, and responsive layouts down to `320px`.
+
+## Sales resources
+
+`#/seller/resources` offers four original prompt kits (sales page, product bullets, mini and full video script) to copy or download for the seller's own AI assistant. Kit text lives in `js/sales-resources.js`; publish only original, reviewed wording there. Third-party training material stays out of this repository. Test: `node tests/sales-resources.cjs`.

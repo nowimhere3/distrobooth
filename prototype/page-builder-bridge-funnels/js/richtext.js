@@ -69,7 +69,11 @@ const sizeCss = n => n <= 20 ? n + 'px' : `min(${n}px, ${(n > 48 ? n / 6.3 : n /
 const isRich = v => !!v && typeof v === 'object' && v.rt === 1 && Array.isArray(v.blocks);
 const runLen = r => r.br ? 0 : r.text.length;
 const blockLen = b => b.runs.reduce((n, r) => n + runLen(r), 0);
-const MARKS = ['b', 'i', 'u', 'hl', 'color', 'font', 'size', 'link'];
+const MARKS = ['b', 'i', 'u', 'hl', 'color', 'font', 'size', 'link', 'acc', 'accColor'];
+// Hand-drawn accents (drawn by accents.js). One per range, separate from underline, colour and highlight.
+const RT_ACCENTS = [['underline', 'Hand-drawn underline'], ['circle', 'Circle'], ['box', 'Box'], ['strike', 'Strikethrough']];
+const ACC_DEFAULT = '#c43c20';
+const isAccent = v => RT_ACCENTS.some(a => a[0] === v);
 const sameMarks = (a, b) => !a.br && !b.br && MARKS.every(k => (a[k] ?? null) === (b[k] ?? null));
 function cleanRun(r) {
   const o = {text: r.text};
@@ -81,12 +85,13 @@ function cleanRun(r) {
   if (r.font && Object.hasOwn(FONTS, r.font)) o.font = r.font;
   if (r.size && RT_SIZES.includes(r.size)) o.size = r.size;
   if (r.link && safeHref(r.link)) o.link = safeHref(r.link);
+  if (isAccent(r.acc)) { o.acc = r.acc; o.accColor = colorOK(r.accColor) ? r.accColor : ACC_DEFAULT; }
   return o;
 }
 function normBlock(b) {
   const runs = [];
   for (const r of Array.isArray(b?.runs) ? b.runs : []) {
-    if (r?.br) { runs.push({br: 1}); continue; }
+    if (r?.br) { runs.push(r.m ? {br: 1, m: 1} : {br: 1}); continue; }   // m: a deliberate headline break
     if (typeof r?.text !== 'string' || !r.text) continue;
     const c = cleanRun(r), last = runs[runs.length - 1];
     if (last && sameMarks(last, c)) last.text += c.text; else runs.push(c);
@@ -119,7 +124,10 @@ function rtCompact(doc) {
 }
 function rtPlain(v) {
   if (!isRich(v)) return typeof v === 'string' || typeof v === 'number' ? String(v) : '';
-  return v.blocks.map(b => normBlock(b).runs.map(r => r.br ? '\n' : r.text).join('')).join('\n\n');
+  return v.blocks.map(b => {
+    const {runs} = normBlock(b), text = runs.map(r => r.br ? '\n' : r.text).join('');
+    return runs.some(r => r.m) ? text.replace(/ *\n */g, ' ') : text;   // listing titles and metadata stay one line
+  }).join('\n\n');
 }
 const rtLinks = v => isRich(v) ? v.blocks.flatMap(b => normBlock(b).runs.filter(r => r.link).map(r => r.link)) : [];
 const rtHasCheckoutLink = v => rtLinks(v).includes('@checkout');
@@ -129,7 +137,7 @@ function rtLineDoc(v) {
   blocks.forEach((block, i) => {
     if (i) runs.push({text: ' '});
     for (const run of block.runs) {
-      if (run.br) runs.push({text: ' '});
+      if (run.br) runs.push(run.m ? run : {text: ' '});
       else {
         const {link, ...lineRun} = run;
         runs.push({...lineRun, text: run.text.replace(/[\r\n]+/g, ' ')});
@@ -141,13 +149,13 @@ function rtLineDoc(v) {
 function rtLineCompact(doc) {
   const b = rtLineDoc(doc).blocks[0];
   if (!b) return '';
-  return b.align || b.runs.some(r => MARKS.some(k => r[k] != null)) ? {rt: 1, blocks: [b]} : rtPlain({rt: 1, blocks: [b]});
+  return b.align || b.runs.some(r => r.br || MARKS.some(k => r[k] != null)) ? {rt: 1, blocks: [b]} : rtPlain({rt: 1, blocks: [b]});
 }
 function rtReplaceLine(old, value) {
   if (!isRich(old)) return value;
   const b = rtLineDoc(old).blocks[0];
   if (!b) return value;
-  const previous = rtPlain({rt: 1, blocks: [b]});
+  const previous = b.runs.map(r => r.br ? '' : r.text).join('');   // same offsets as the runs
   let start = 0, end = previous.length, nextEnd = value.length;
   while (start < end && previous[start] === value[start]) start++;
   while (end > start && nextEnd > start && previous[end - 1] === value[nextEnd - 1]) { end--; nextEnd--; }
@@ -185,7 +193,7 @@ function rtRunHTML(r, ctx) {
     const listInk = inherit.color && !r.color ? 'color:inherit' : '';
     if (!HEX.test(value)) return 'mark class="rt-highlight"' + (listInk ? ` style="${listInk}"` : '');
     const ink = listInk || (r.color ? '' : 'color:' + readableInk(value));
-    return `mark class="rt-highlight" style="background:${value}${ink ? ';' + ink : ''}"`;
+    return `mark class="rt-highlight" style="--hl:${value}${ink ? ';' + ink : ''}"`;
   }, 'mark');
   if (off.length) h = `<span data-off="${off.join(' ')}">${h}</span>`;
   const href = r.link && safeHref(r.link);
@@ -197,10 +205,22 @@ function rtRunHTML(r, ctx) {
   }
   return h;
 }
+// Neighbouring runs with the same accent share one wrapper, so bold or colour inside it does not split the drawing.
+function rtRunsHTML(runs, ctx) {
+  let out = '', i = 0;
+  while (i < runs.length) {
+    const {acc, accColor} = runs[i];
+    if (runs[i].br || !isAccent(acc) || !colorOK(accColor)) { out += rtRunHTML(runs[i++], ctx); continue; }
+    let inner = '';
+    while (i < runs.length && !runs[i].br && runs[i].acc === acc && runs[i].accColor === accColor) inner += rtRunHTML(runs[i++], ctx);
+    out += `<span class="rt-accent" data-accent="${acc}" data-accent-color="${accColor}">${inner}</span>`;
+  }
+  return out;
+}
 function rtLineHTML(v, ctx = {}) {
   const styled = ctx.inherit && ['b', 'i', 'u', 'hl'].some(k => ctx.inherit[k]);
   if (!isRich(v)) return styled && rtPlain(v) ? rtRunHTML({text: rtPlain(v)}, ctx) : esc(rtPlain(v));
-  return (rtLineDoc(v).blocks[0]?.runs || []).map(r => rtRunHTML(r, ctx)).join('');
+  return rtRunsHTML(rtLineDoc(v).blocks[0]?.runs || [], ctx);
 }
 // The inherited style of a whole bullet list: only known, validated values survive.
 function cleanListStyle(v) {
@@ -232,7 +252,7 @@ function rtHTML(v, ctx = {}) {
     const want = b.t === 'li' ? b.list : null;
     if (list !== want) { if (list) out.push(`</${list}>`); if (want) out.push(`<${want}>`); list = want; }
     const al = b.align ? ` style="text-align:${b.align}"` : '', di = ctx.edit ? ` data-b="${i}"` : '';
-    const inner = b.runs.length ? b.runs.map(r => rtRunHTML(r, ctx)).join('') + (b.runs[b.runs.length - 1].br ? '<br>' : '') : '<br>';
+    const inner = b.runs.length ? rtRunsHTML(b.runs, ctx) + (b.runs[b.runs.length - 1].br ? '<br>' : '') : '<br>';
     out.push(`<${b.t}${di}${al}>${inner}</${b.t}>`);
   });
   if (list) out.push(`</${list}>`);
@@ -253,7 +273,7 @@ function marksOf(el, m, pending) {
   if (t === 'B' || t === 'STRONG') o.b = 1;
   if (t === 'I' || t === 'EM') o.i = 1;
   if (t === 'U' || t === 'INS') o.u = 1;
-  if (t === 'MARK') o.hl = normColor(st?.backgroundColor) || 1;
+  if (t === 'MARK') o.hl = normColor(el.style?.getPropertyValue?.('--hl') || st?.backgroundColor) || 1;
   if (t === 'A') { const h = safeHref(el.getAttribute('href')); if (h) o.link = h; else delete o.link; }
   if (t === 'FONT') {
     const c = normColor(el.getAttribute('color')); if (c) o.color = c;
@@ -271,6 +291,7 @@ function marksOf(el, m, pending) {
     if (st.fontFamily) { const f = fontKeyOf(st.fontFamily); if (f) o.font = f; else delete o.font; }
     if (st.fontSize) { const z = st.fontSize === 'xxx-large' ? pending.size : sizeOf(st.fontSize); if (z) o.size = z; else if (/inherit|initial|medium/.test(st.fontSize)) delete o.size; }
   }
+  if (el.classList.contains('rt-accent') && isAccent(el.dataset.accent)) { o.acc = el.dataset.accent; o.accColor = el.dataset.accentColor; }
   // marks that only show the bullet list's style are not part of the text; switched-off marks are
   for (const k of el.getAttribute('data-inh')?.split(' ') || []) { if (m[k] === undefined) delete o[k]; else o[k] = m[k]; }
   for (const k of el.getAttribute('data-off')?.split(' ') || []) if (['b', 'i', 'u', 'hl'].includes(k)) o[k] = 0;
@@ -304,7 +325,11 @@ function rtParse(root, pending = {}) {
       }
       if (n.nodeType !== 1 || RT_DROP.has(n.tagName)) continue;
       const tag = n.tagName;
-      if (tag === 'BR') { if (!line) { if (!cur) open('p', null, null, al); cur.runs.push({br: 1}); } continue; }
+      if (tag === 'BR') {
+        const manual = line && root.hasAttribute('data-rt-br');
+        if (!line || manual) { if (!cur) open('p', null, null, al); cur.runs.push(manual ? {br: 1, m: 1} : {br: 1}); }
+        continue;
+      }
       if (line) { walk(n, marksOf(n, m, pending), null, null); continue; }
       if (tag === 'UL' || tag === 'OL') { cur = null; walk(n, m, tag === 'OL' ? 'ol' : 'ul', alignOf(n) || al); cur = null; continue; }
       const bt = RT_BLOCK_TAGS[tag];
@@ -380,6 +405,23 @@ function linkAt(doc, p) {
       for (let k = i - 1; k >= 0 && b.runs[k].link === r.link; k--) s -= runLen(b.runs[k]);
       for (let k = i + 1; k < b.runs.length && b.runs[k].link === r.link; k++) e += runLen(b.runs[k]);
       return {href: r.link, s: {b: p.b, o: s}, e: {b: p.b, o: e}};
+    }
+    acc += L;
+  }
+  return null;
+}
+// The whole accented phrase under a caret, so it can be recoloured or removed without selecting it first.
+function accentAt(doc, p) {
+  const b = doc.blocks[p.b]; if (!b) return null;
+  let acc = 0;
+  for (let i = 0; i < b.runs.length; i++) {
+    const r = b.runs[i], L = runLen(r);
+    if (r.acc && p.o >= acc && p.o <= acc + L) {
+      let s = acc, e = acc + L;
+      const same = x => x.acc === r.acc && x.accColor === r.accColor;
+      for (let k = i - 1; k >= 0 && same(b.runs[k]); k--) s -= runLen(b.runs[k]);
+      for (let k = i + 1; k < b.runs.length && same(b.runs[k]); k++) e += runLen(b.runs[k]);
+      return [{b: p.b, o: s}, {b: p.b, o: e}];
     }
     acc += L;
   }
@@ -551,6 +593,23 @@ function rteSetMark(mark, val) {
     if (mark === 'size') { RTE.pending.size = val; document.execCommand('fontSize', false, '7'); }
   }
 }
+// The accent on the selection (or the phrase around the caret), if there is one.
+function rteAccentOf(state) {
+  const {doc, s, e, collapsed} = state, ext = collapsed ? accentAt(doc, s) : [s, e];
+  return ext ? runsIn(clone(doc), ext[0], ext[1]).find(r => r.acc) || null : null;
+}
+// '' removes only the accent; every other mark stays.
+function rteAccent(type, saved) {
+  const {ed, state} = saved; if (!ed.isConnected) return;
+  const color = rteAccentOf(state)?.accColor || ACC_DEFAULT;
+  const res = rteApply((doc, s, e, x) => {
+    if (x.collapsed) [s, e] = accentAt(doc, s) || wordAt(doc, s) || [s, s];
+    const rs = runsIn(doc, s, e); if (!rs.length) return false;
+    rs.forEach(r => { if (type) { r.acc = type; r.accColor = color; } else { delete r.acc; delete r.accColor; } });
+  }, {ed, state});
+  if (res === false && type) toast('Select a word or phrase first');
+  ed.focus({preventScroll: true}); rteRestore(ed, state.s, state.e); rteToolbar();
+}
 function rteBlocks(fn) {
   return rteApply((doc, s, e) => { for (let i = s.b; i <= e.b; i++) if (doc.blocks[i]) fn(doc.blocks[i], doc, s, e); });
 }
@@ -625,6 +684,7 @@ function fmtBar() {
     <i class="fb-sep"></i>${b('fb-list', 'ul', 'Bulleted list', 'ul')}${b('fb-list', 'ol', 'Numbered list', 'ol')}
     <i class="fb-sep"></i>${b('fb-align', 'alL', 'Align left', 'left')}${b('fb-align', 'alC', 'Align center', 'center')}${b('fb-align', 'alR', 'Align right', 'right')}
     ${dd('fb-simple-align', 'Align', 'fb-simple-align')}${dd('fb-simple-more', 'More', 'fb-simple-more')}
+    <i class="fb-sep fb-sep-acc">&nbsp;</i>${dd('fb-accent', 'Accents', 'fb-accent')}
     <i class="fb-sep"></i>${b('fb-clear', 'clearf', 'Clear formatting (Ctrl+\\)')}
   </div>`;
 }
@@ -639,6 +699,7 @@ function rteToolbar() {
   if (hint) hint.innerHTML = ed ? `${icon('edit', 13)}<span>${esc(ed.getAttribute('aria-label') || 'Text')} · Select words to format them</span>` : `${icon('edit', 13)}<span>Click any text on the page to edit it</span>`;
   if (!ed) { bar.querySelectorAll('[aria-pressed]').forEach(x => x.setAttribute('aria-pressed', 'false')); return; }
   if (ed.hasAttribute('data-rt-line')) bar.querySelectorAll('[data-act=fb-style], [data-act=fb-list], [data-act=fb-link]').forEach(x => { x.disabled = true; });
+  if (ed.closest('.sp-btn')) bar.querySelector('[data-act=fb-accent]').disabled = true;
   const st = rteState(ed), blk = st.doc.blocks[st.s.b] || {t: 'p', runs: []}, inherit = rteInherit(ed);
   const rs = st.collapsed ? null : runsIn(clone(st.doc), st.s, st.e);
   const at = runAtCaret(blk, st.s.o);
@@ -662,7 +723,7 @@ function rteShowValues(bar, f, z, c, hl) {
 function rteGroupToolbar(bar, hint) {
   const st = RTE.group.get();
   if (hint) hint.innerHTML = `${icon('edit', 13)}<span>Whole bullet list · changes apply to every bullet</span>`;
-  bar.querySelectorAll('[data-act=fb-style], [data-act=fb-list], [data-act=fb-link]').forEach(x => { x.disabled = true; x.setAttribute('aria-pressed', 'false'); });
+  bar.querySelectorAll('[data-act=fb-style], [data-act=fb-list], [data-act=fb-link], [data-act=fb-accent]').forEach(x => { x.disabled = true; x.setAttribute('aria-pressed', 'false'); });
   for (const k of ['b', 'i', 'u', 'hl']) bar.querySelector(`[data-act=fb-mark][data-v=${k}]`)?.setAttribute('aria-pressed', String(!!st[k]));
   for (const k of ['left', 'center', 'right']) bar.querySelector(`[data-act=fb-align][data-v=${k}]`)?.setAttribute('aria-pressed', String(st.align === k));
   bar.querySelector('.fb-style span').textContent = RT_STYLES[0][1];
@@ -688,7 +749,9 @@ function rteMarked(saved, mark, val) {
     else if (mark === 'hl') rs = doc.blocks.flatMap(b => b.runs.filter(r => !r.br));
     else return null;
   }
+  if (mark === 'accColor' && state.collapsed) [s, e] = accentAt(state.doc, state.s) || [s, e];
   rs = rs || runsIn(doc, s, e);
+  if (mark === 'accColor') rs = rs.filter(r => r.acc);
   if (!rs.length) return null;
   rs.forEach(r => setMark(r, mark, val, rteInherit(ed)));
   return {doc: rtKeep(doc), s: state.s, e: state.e};
@@ -703,17 +766,17 @@ function rteColorPick(anchor, mark) {
     const values = new Set(rs.map(r => r[mark] ?? inherit[mark]));
     return values.size === 1 ? [...values][0] : undefined;
   })();
-  const isHl = mark === 'hl';
+  const isHl = mark === 'hl', isAcc = mark === 'accColor';
   const stored = v => isHl && v === HL_YELLOW ? 1 : v;
   const shown = v => v === 1 ? HL_YELLOW : v || '';
   const surface = () => group ? rteBackdropOf(group.element()) : rteBackdropOf(saved.ed);
   const textInk = () => normColor(getComputedStyle(group ? group.element() : saved.ed).color) || '#19181e';
   let groupBefore = null;
   openColorPicker(anchor, {
-    title: isHl ? 'Highlight colour' : 'Text colour',
+    title: isHl ? 'Highlight colour' : isAcc ? 'Accent colour' : 'Text colour',
     value: shown(current),
     presetAct: isHl ? 'fb-hl-set' : 'fb-color-set',
-    inherit: {label: isHl ? 'No highlight' : 'Default colour'},
+    inherit: isAcc ? null : {label: isHl ? 'No highlight' : 'Default colour'},
     presets: (isHl ? RT_HIGHLIGHTS : RT_COLORS).map(([label, value]) => ({label, value, css: value === 'brand' ? brand : value})),
     resolve: v => v === 'brand' ? brand : v,
     contrast: hex => {
@@ -786,6 +849,20 @@ Object.assign(ACT, {
   'fb-size': el => { if (!rteTarget()) return; rteSaveSel(); rtePop(el, popItem('fb-size-set', '', 'Default') + RT_SIZES.map(z => popItem('fb-size-set', z, `<span>${z}</span>`)).join(''), 'pop-sizes'); },
   'fb-size-set': el => { closePop(); rteSetMark('size', el.dataset.v ? +el.dataset.v : null); },
   'fb-color': el => rteColorPick(el, 'color'),
+  'fb-accent': el => {
+    if (!RTE.cur || RTE.cur.closest('.sp-btn')) return;
+    const {state} = rteSaveSel(), current = rteAccentOf(state);
+    const sample = k => `<span class="acc-sample acc-${k}" aria-hidden="true">Aa</span>`;
+    rtePop(el, popItem('fb-accent-set', '', `<span class="acc-sample" aria-hidden="true">Aa</span><span>None</span>`) +
+      RT_ACCENTS.map(([k, label]) => popItem('fb-accent-set', k, `${sample(k)}<span>${label}</span>`, `aria-checked="${current?.acc === k}"`)).join('') +
+      popItem('fb-accent-color', '', `<i class="acc-dot" style="background:${current && current.accColor !== 'brand' ? esc(current.accColor) : current ? 'var(--pbrand)' : ACC_DEFAULT}"></i><span>Accent colour…</span>`, current ? '' : 'disabled'), 'pop-accents');
+  },
+  'fb-accent-set': el => { closePop(); const s = RTE.saved; RTE.saved = null; if (s) rteAccent(el.dataset.v, s); },
+  'fb-accent-color': () => {
+    const s = RTE.saved; closePop(); if (!s?.ed.isConnected) return;
+    s.ed.focus({preventScroll: true}); rteRestore(s.ed, s.state.s, s.state.e);
+    rteColorPick($('.fmt-bar [data-act=fb-accent]'), 'accColor');
+  },
   'fb-hlcolor': el => rteColorPick(el, 'hl'),
   'fb-color-set': el => { if (CP) { if (cpSet(el.dataset.v)) finishColorPicker(true); } },
   'fb-hl-set': el => { if (CP) { if (cpSet(el.dataset.v)) finishColorPicker(true); } },
@@ -807,6 +884,27 @@ ON.submit['fb-link-form'] = f => {
   if (!r.ok) { const m = f.querySelector('.pop-err'); m.hidden = false; m.textContent = r.msg; return; }
   closePop(); RTE.saved = null;
 };
+
+/* ---------- manual headline breaks ---------- */
+// The <br> immediately before (dir -1) or after (dir 1) a collapsed caret, if there is one.
+function rtBreakBeside(ed, dir) {
+  const sel = getSelection();
+  if (!sel.rangeCount || !sel.isCollapsed || !ed.contains(sel.anchorNode)) return null;
+  let node = sel.anchorNode, next;
+  if (node.nodeType === 3) {
+    if (sel.anchorOffset !== (dir < 0 ? 0 : node.nodeValue.length)) return null;
+  } else {
+    next = node.childNodes[sel.anchorOffset + (dir < 0 ? -1 : 0)];
+  }
+  for (;;) {
+    while (!next && node !== ed) { next = dir < 0 ? node.previousSibling : node.nextSibling; if (!next) node = node.parentNode; }
+    if (!next) return null;
+    while (next.nodeType === 1 && next.tagName !== 'BR' && next.childNodes.length) next = dir < 0 ? next.lastChild : next.firstChild;
+    if (next.nodeName === 'BR') return next;
+    if (next.textContent) return null;
+    node = next; next = null;   // skip empty nodes
+  }
+}
 
 /* ---------- editor events ---------- */
 document.addEventListener('focusin', e => {
@@ -830,6 +928,20 @@ document.addEventListener('keydown', e => {
   }
   if (!ed) return;
   const mod = e.ctrlKey || e.metaKey, k = e.key.toLowerCase();
+  if (k === 'enter' && ed.hasAttribute('data-rt-br')) {
+    e.preventDefault();
+    if (e.isComposing) return;
+    clearTimeout(rteTypingTimer); rteTypingFlush(ed);   // the break is its own undo step
+    document.execCommand('insertLineBreak');
+    rteTypingFlush(ed); return;
+  }
+  // Remove the break ourselves: the browser would also drop the space in front of it.
+  const br = !mod && (k === 'backspace' || k === 'delete') && ed.hasAttribute('data-rt-br') && rtBreakBeside(ed, k === 'backspace' ? -1 : 1);
+  if (br) {
+    e.preventDefault();
+    clearTimeout(rteTypingTimer); rteTypingFlush(ed);
+    br.remove(); rteInput(ed); clearTimeout(rteTypingTimer); rteTypingFlush(ed); return;
+  }
   if (k === 'enter' && ed.hasAttribute('data-rt-line')) { e.preventDefault(); ACT['st-ed-enter']?.(ed, e); return; }
   if (mod && !e.altKey && ['b', 'i', 'u'].includes(k)) { e.preventDefault(); rteToggleMark(k); return; }
   if (mod && k === 'k') { e.preventDefault(); const lb = $('.fmt-bar [data-act=fb-link]'); if (lb) ACT['fb-link'](lb); return; }
@@ -841,6 +953,7 @@ document.addEventListener('keydown', e => {
 document.addEventListener('beforeinput', e => {
   const ed = e.target.closest?.('[data-rich][contenteditable]'); if (!ed) return;
   const t = e.inputType;
+  if (t === 'insertLineBreak' && ed.hasAttribute('data-rt-br')) return;
   if (ed.hasAttribute('data-rt-line') && ['insertParagraph', 'insertLineBreak', 'insertOrderedList', 'insertUnorderedList'].includes(t)) { e.preventDefault(); return; }
   if (t === 'historyUndo' || t === 'historyRedo') { e.preventDefault(); rteUndo(ed, t === 'historyUndo' ? -1 : 1); }
   if (t === 'formatBold' || t === 'formatItalic' || t === 'formatUnderline') { e.preventDefault(); rteToggleMark({formatBold: 'b', formatItalic: 'i', formatUnderline: 'u'}[t]); }

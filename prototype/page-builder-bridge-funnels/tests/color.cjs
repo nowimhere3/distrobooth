@@ -165,7 +165,7 @@ const q = JSON.stringify;
     await command('fb-hlcolor'); await hexInput('#cfe6ff'); await key('Escape'); await settle();
     await check('Escape in the highlight picker restores text and selection', `!$('.st-vp [data-ed=problem][data-k=heading] mark') && !secById('problem').data.heading.blocks[0].runs[0].hl && getSelection().toString()==='Your'`);
     await command('fb-hlcolor'); await pop('fb-hl-set', '#cfe6ff');
-    await check('A custom highlight colour is stored and rendered', `secById('problem').data.heading.blocks[0].runs[0].hl==='#cfe6ff' && getComputedStyle($('.st-vp [data-ed=problem] mark')).backgroundColor==='rgb(207, 230, 255)'`);
+    await check('A custom highlight colour is stored and rendered', `secById('problem').data.heading.blocks[0].runs[0].hl==='#cfe6ff' && getComputedStyle($('.st-vp [data-ed=problem] mark')).backgroundImage.includes('rgb(207, 230, 255)')`);
     await command('fb-hlcolor'); await pop('fb-hl-set', '#ffe68a');
     await check('Default yellow is stored in the existing highlight form', `secById('problem').data.heading.blocks[0].runs[0].hl===1`);
 
@@ -187,7 +187,7 @@ const q = JSON.stringify;
     await check('Whole-list text colour applies to every bullet', `secById('bullets').data.listStyle.color==='#1c6959' && ${liStyle('color')}.every(v=>v==='rgb(28, 105, 89)')`);
     const listSteps = await steps();
     await command('fb-hlcolor'); await drag('#st-pop .cp-hue', [.2, .5], [.5, .5]); await hexInput('#ffd1dc'); await pop('cp-done');
-    await check('Whole-list highlight applies to every bullet', `$$('.st-vp .sp-bul li > span mark').filter(e=>e.getClientRects().length).length===secById('bullets').data.items.length && getComputedStyle($('.st-vp .sp-bul mark')).backgroundColor==='rgb(255, 209, 220)'`);
+    await check('Whole-list highlight applies to every bullet', `$$('.st-vp .sp-bul li > span mark').filter(e=>e.getClientRects().length).length===secById('bullets').data.items.length && getComputedStyle($('.st-vp .sp-bul mark')).backgroundImage.includes('rgb(255, 209, 220)')`);
     await check('Highlighted list text keeps the list colour', `$$('.st-vp .sp-bul mark').every(m=>getComputedStyle(m).color==='rgb(28, 105, 89)')`);
     ok('A whole-list picker change is one undo step', await steps() === listSteps + 1);
     ok('List formatting rewrites no bullet and leaves the heading alone', await ev(`JSON.stringify(secById('bullets').data.items)`) === itemsBefore && await ev(`JSON.stringify(secById('bullets').data.heading)`) === headingBefore);

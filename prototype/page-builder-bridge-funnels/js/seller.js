@@ -128,6 +128,7 @@ route('seller/command', () => {
   const social = A.byS[3];
 
   const html = sellerShell('seller/command', 'Distribution command center', `
+    <a class="res-shortcut" href="#/seller/resources">Help writing your sales page?</a>
     ${filterBar()}
     ${openReview.length ? `<a class="alert" href="#/seller/review">${icon('shield', 16)}<span><b>${openReview.length} items held for review.</b> Their activity is excluded from rankings and reward progress until you decide.</span>${icon('right', 15)}</a>` : ''}
     <div class="cc-top">

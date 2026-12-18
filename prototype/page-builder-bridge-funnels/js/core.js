@@ -378,7 +378,7 @@ function protoBar(path) {
 }
 const SELLER_NAV = [
   ['Distribution', [['seller/command', 'Command center', 'gauge'], ['seller/leaderboard', 'Leaderboard', 'trophy'], ['seller/campaigns', 'Campaigns', 'mega'], ['seller/rewards', 'Rewards', 'gift'], ['seller/review', 'Review queue', 'shield']]],
-  ['Selling', [['seller/studio', 'Sales pages', 'page'], ['seller/recovery', 'Checkout & recovery', 'cart'], ['shop/cutroom', 'Marketplace listing', 'store']]],
+  ['Selling', [['seller/studio', 'Sales pages', 'page'], ['seller/resources', 'Sales resources', 'copy'], ['seller/recovery', 'Checkout & recovery', 'cart'], ['shop/cutroom', 'Marketplace listing', 'store']]],
   ['Setup', [['seller/setup', 'Getting started', 'spark'], ['seller/tracking', 'Tracking & attribution', 'target']]],
 ];
 function sellerShell(path, title, body, {actions = '', sub = ''} = {}) {

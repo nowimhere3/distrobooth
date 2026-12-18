@@ -234,7 +234,7 @@ const PARTS = {
   async layout(h) {
     const {ev, open, fresh, size, clickOn, ok, sleep} = h;
     const box = sel => ev(`(()=>{const r=document.querySelector(${JSON.stringify(sel)}).getBoundingClientRect();return {l:Math.round(r.left),r:Math.round(innerWidth-r.right),w:Math.round(r.width)}})()`);
-    const setLayout = o => ev(`(()=>{const pg=pageById('pg_cutroom');for(const [k,v] of Object.entries(${JSON.stringify(o)}))setOpt(pg.draft,'layout',k,v,LAYOUT_DEFAULT);const r=publishPage(pg);save();return r.ok})()`);
+    const setLayout = o => ev(`(()=>{const pg=pageById('pg_cutroom');pg.draft.sections.find(s=>s.type==='video').data.url='https://youtu.be/M7lc1UVf-VE';/* an empty video is left off the published page */for(const [k,v] of Object.entries(${JSON.stringify(o)}))setOpt(pg.draft,'layout',k,v,LAYOUT_DEFAULT);const r=publishPage(pg);save();return r.ok})()`);
     const near = (a, b, t = 2) => Math.abs(a - b) <= t;
 
     await fresh();
@@ -258,7 +258,7 @@ const PARTS = {
     ok('W: a section never inherits its inner item’s card styling (video, FAQ)', await ev(`['.sp-video','.sp-faq'].every(q=>getComputedStyle(document.querySelector('.sp-s'+q)).backgroundColor==='rgba(0, 0, 0, 0)')`));
 
     // the Studio preview is the published layout, not an approximation
-    const geo = root => ev(`(()=>{const root=document.querySelector('${root}'),z=root.closest('.st-vp')?(+root.closest('.st-vp').dataset.z):1,R=root.getBoundingClientRect();const pick=q=>{const e=root.querySelector(q),r=e.getBoundingClientRect();return [(r.left-R.left)/z,r.width/z,r.height/z].map(Math.round)};return {w:Math.round(R.width/z),h1:pick('h1'),fs:getComputedStyle(root.querySelector('h1')).fontSize,lead:pick('.sp-lead'),vid:pick('.sp-vid'),body:pick('.sp-text .rt'),ben:pick('.sp-ben > div'),guar:pick('.sp-guar'),ck:pick('.sp-checkout .sp-w')}})()`);
+    const geo = root => ev(`(()=>{const root=document.querySelector('${root}'),z=root.closest('.st-vp')?(+root.closest('.st-vp').dataset.z):1,R=root.getBoundingClientRect();const pick=q=>{const e=root.querySelector(q),r=e.getBoundingClientRect();return [(r.left-R.left)/z,r.width/z,r.height/z].map(Math.round)};return {w:Math.round(R.width/z),h1:pick('h1'),fs:getComputedStyle(root.querySelector('h1')).fontSize,lead:pick('.sp-lead'),vid:pick('.media-video'),body:pick('.sp-text .rt'),ben:pick('.sp-ben > div'),guar:pick('.sp-guar'),ck:pick('.sp-checkout .sp-w')}})()`);
     const same = (a, b) => Object.keys(a).every(k => Array.isArray(a[k]) ? a[k].every((v, i) => near(v, b[k][i], 1)) : k === 'fs' ? near(parseFloat(a[k]) , parseFloat(b[k]), .6) : near(a[k], b[k]));
     for (const lay of [{}, {width: 'narrow', frame: 'boxed', spacing: 'roomy'}, {width: 'wide'}]) {
       await fresh(); await setLayout(lay); const name = JSON.stringify(lay) === '{}' ? 'standard' : Object.values(lay).join('/');

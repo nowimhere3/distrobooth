@@ -6,7 +6,6 @@
 
 function PAGE() { return curPage().draft; }   // the working draft of the page open in the Studio
 
-ACT['sp-video'] = el => { if (!el.closest('.st-canvas')) toast('Demo video placeholder · no media is loaded'); };
 
 /* =========================== PUBLISHED PAGE =========================== */
 route('page/:slug', slug => {
@@ -621,6 +620,7 @@ function videoMediaFields(s, {simple = false} = {}) {
   return `${mediaUrlField(s, 'url', 'Video URL')}
     ${simple ? '' : `<div class="checks">${toggle('st-media-toggle', s.data.autoplay === true, 'Autoplay when visible (muted)', 'autoplay')}</div>
     <p class="fine">With autoplay on, visitors may contact the video provider without pressing Play.</p>`}
+    ${insField(s, {k: 'playLabel', kind: 'text', label: 'Play button text', placeholder: 'Play video'})}
     <div class="row-a media-actions">${btn('st-test-video', 'Test video', 'b-soft b-sm', s.id, parseVideo(s.data.url).error ? 'disabled' : '')}${btn('st-replace-media', 'Replace video', 'b-ghost b-sm', 'url')}${btn('st-remove-media', 'Remove video', 'b-ghost b-sm')}</div>`;
 }
 function imageMediaFields(s, prefix = '', {noAlt = false} = {}) {
@@ -1371,10 +1371,10 @@ Object.assign(ACT, {
     if (simpleStudio()) closePop();
     if (studioActor().role !== 'seller') return;
     const free = DEMO.CATALOG.filter(p => !pageForProductId(p.id));
-    if (!TEMPLATES[S.studio.npTpl]) S.studio.npTpl = 'classic';
+    S.studio.npTpl = 'default';   // every new page starts simple unless a template is picked
     openModal('New sales page', free.length ? `<label class="fld"><span>Product</span><select id="np-prod" data-on="np-prod">${free.map(p => `<option value="${p.id}">${esc(p.name)} · $${p.price}</option>`).join('')}</select></label>
       ${simpleStudio() ? '' : `<div class="np-h"><b>Start from</b><small class="muted">Every template is a starting point. Your page is its own copy: change anything.</small></div>
-      <div class="np-tpls" role="radiogroup" aria-label="Starting layout">${tplCards(free[0])}</div>
+      <div class="np-tpls" role="radiogroup" aria-label="Starting layout"><button type="button" class="np-tpl np-default" role="radio" aria-checked="true" data-act="np-tpl" data-v="default"><b>Simple page</b><small>Headline, video, bullet points and checkout. Add only what you need.</small></button>${tplCards(free[0])}</div>
       <p class="fine">Starts as a draft. Nothing is public until you publish. Notes in [brackets] mark what only you can write, like your story and real customer quotes.</p>`}` : '<p class="muted">Every product already has a sales page.</p>',
     {foot: btn('close-modal', 'Cancel', 'b-ghost') + (free.length ? btn('st-new-ok', 'Create draft', 'b-primary') : ''), cls: 'wide np-modal'});
   },
@@ -1382,8 +1382,9 @@ Object.assign(ACT, {
   'st-new-ok': () => {
     if (studioActor().role !== 'seller') return;
     const v = $('#np-prod')?.value; if (!v) return;
-    const pg = createPage(v, simpleStudio() ? 'starter' : S.studio.npTpl || 'classic', {minimal: simpleStudio()});
-    S.studio.pageId = pg.id; S.studio.sel = null; S.studio.panel = 'content'; save(); closeModal(); render(); toast(simpleStudio() ? 'Draft page created' : 'Draft page created from “' + TEMPLATES[pg.template.id].name + '”');
+    const minimal = simpleStudio() || S.studio.npTpl === 'default';
+    const pg = createPage(v, minimal ? 'starter' : S.studio.npTpl, {minimal});
+    S.studio.pageId = pg.id; S.studio.sel = null; S.studio.panel = 'content'; save(); closeModal(); render(); toast(minimal ? 'Draft page created' : 'Draft page created from “' + TEMPLATES[pg.template.id].name + '”');
   },
   'st-import': () => importModal(),
 });

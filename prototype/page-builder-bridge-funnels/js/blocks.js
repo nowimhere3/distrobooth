@@ -73,19 +73,21 @@ function graphicImage(g, mode) {
   const alt = mode === 'replace' || g.decorative === true ? '' : String(g.alt ?? '').trim();
   return `<span class="media-image media-image-${size} media-image-${align}"><img src="${esc(src)}" alt="${esc(alt)}" referrerpolicy="no-referrer" decoding="async"></span>`;
 }
-function edHead(x, s, key, val, tag, cls, label, attrs = '') {
+// brk marks a headline: Enter inserts a manual line break there.
+function edHead(x, s, key, val, tag, cls, label, attrs = '', brk = false) {
+  const br = x.edit && brk ? ' data-rt-br' : '';
   const g = getPath(s.data, graphicKey(key));
-  if (!g || typeof g !== 'object' || x.thumb) return edText(x, s, key, val, tag, cls, label, attrs);
+  if (!g || typeof g !== 'object' || x.thumb) return edText(x, s, key, val, tag, cls, label, attrs + br);
   const mode = graphicMode(g), image = graphicImage(g, mode);
   if (!image) {
-    return x.edit ? `<div class="sp-gh-wrap"${attrs}><p class="media-image-note">Enter a valid HTTPS image address for the headline graphic.</p>${edText(x, s, key, val, tag, cls, label)}</div>`
+    return x.edit ? `<div class="sp-gh-wrap"${attrs}><p class="media-image-note">Enter a valid HTTPS image address for the headline graphic.</p>${edText(x, s, key, val, tag, cls, label, br)}</div>`
       : edText(x, s, key, val, tag, cls, label, attrs);
   }
   if (mode === 'replace') {
     if (!x.edit) return `<${tag} class="${cls ? cls + ' ' : ''}sp-gh"${attrs}${rtLineAttr(val)}><span class="sp-vh">${rtLineHTML(val)}</span>${image}</${tag}>`;
-    return `<div class="sp-gh-wrap is-edit"${attrs}>${image}${edText(x, s, key, val, tag, cls ? cls + ' sp-gh-words' : 'sp-gh-words', label)}<small class="sp-gh-note">Headline words: read aloud by screen readers and used on your listing</small></div>`;
+    return `<div class="sp-gh-wrap is-edit"${attrs}>${image}${edText(x, s, key, val, tag, cls ? cls + ' sp-gh-words' : 'sp-gh-words', label, br)}<small class="sp-gh-note">Headline words: read aloud by screen readers and used on your listing</small></div>`;
   }
-  const words = edText(x, s, key, val, tag, cls, label), first = mode === 'above' || mode === 'left';
+  const words = edText(x, s, key, val, tag, cls, label, br), first = mode === 'above' || mode === 'left';
   return `<div class="sp-gh-wrap sp-gh-${mode}"${attrs}>${first ? image + words : words + image}</div>`;
 }
 function graphicIssues(doc, pageType) {

@@ -4199,7 +4199,14 @@ details.how .p-rules {
 .sp-edit .sp-bul.list-selected { outline: 2px solid var(--brand); outline-offset: 6px; border-radius: 6px; }
 .sp-tools .sp-all { width: auto; display: inline-flex; align-items: center; gap: 5px; padding-inline: 8px; white-space: nowrap; font-size: 12px; }
 .sp [style*="font-size:min("] { overflow-wrap: anywhere; }
-.rt-highlight { background: #ffe68a; color: #261d0b; border-radius: 0.12em; }
+.rt-highlight {
+  color: #261d0b;
+  padding: 0 0.05em;
+  border-radius: 2px;
+  background: linear-gradient(transparent 13%, var(--hl, #ffe68a) 13%, var(--hl, #ffe68a) 89%, transparent 89%);
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+}
 .sp-trust {
   display: inline-flex;
   align-items: center;
@@ -5393,6 +5400,9 @@ ol.how {
   text-align: center;
 }
 .sp-al-center .sp-hero-t {
+  justify-items: center;
+}
+.sp-al-center .sp-hero-1 {
   justify-items: center;
 }
 .sp-al-center .sp-bul {
@@ -6810,3 +6820,44 @@ ol.how {
 @container sp (max-width: 640px) {
   .sp-gh-left, .sp-gh-right { grid-template-columns: minmax(0, 1fr); }
 }
+
+/* ---------------- sales resources ---------------- */
+.res { display: flex; flex-direction: column; gap: 18px; max-width: 760px; min-width: 0; }
+.res h2 { font-size: 16px; }
+.res-pick { display: grid; gap: 8px; justify-items: start; }
+.res-select { display: none; }
+.res-card { display: flex; flex-direction: column; gap: 14px; align-items: flex-start; }
+.res-muted { color: var(--muted); font-size: 13.5px; }
+.res-brief { width: min(100%, 320px); }
+.res-included { display: grid; gap: 6px; justify-items: start; width: 100%; padding: 10px 12px; background: var(--surface); border-radius: 10px; font-size: 13.5px; overflow-wrap: anywhere; }
+.res-preview, .res-manual { width: 100%; min-width: 0; }
+.res-preview summary { cursor: pointer; font-weight: 600; font-size: 13.5px; }
+.res-preview pre { margin: 10px 0 0; max-height: 340px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 12.5px; line-height: 1.55; padding: 12px; background: var(--inset); border-radius: 10px; }
+.res-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.res-manual textarea { width: 100%; }
+.res-steps { display: grid; gap: 10px; justify-items: start; }
+.res-steps ol { margin: 0; padding-left: 20px; color: var(--muted); font-size: 13.5px; }
+.res-shortcut { display: none; font-size: 13.5px; color: var(--signal); text-decoration: underline; }
+@media (max-width: 720px) {
+  .res-shortcut { display: block; }
+  .res-pick .seg { display: none; }
+  .res-select { display: block; width: 100%; }
+  .res-brief { width: 100%; }
+  .res-actions { flex-direction: column; width: 100%; }
+}
+
+/* ---------------- hand-drawn text accents ---------------- */
+.accent-layer { position: absolute; top: 0; left: 0; width: 0; height: 0; margin: 0; padding: 0; transform-origin: 0 0; pointer-events: none; z-index: 2; }
+.accent-layer > i { position: absolute; display: block; }
+.fb-sep.fb-sep-acc { overflow: hidden; margin: 0 6px; }
+.fmt-bar .fb-accent span { white-space: nowrap; }
+.pop-accents .pop-i { display: flex; align-items: center; gap: 12px; }
+.pop-accents .pop-i[aria-checked="true"] { background: var(--surface); }
+.pop-accents .pop-i:disabled { opacity: 0.45; }
+.acc-sample { position: relative; display: inline-block; min-width: 30px; text-align: center; font-weight: 700; line-height: 1.5; }
+.acc-underline { text-decoration: underline wavy #e2664a 1.5px; text-underline-offset: 3px; }
+.acc-circle::after, .acc-box::after { content: ""; position: absolute; inset: -1px; border: 1.5px solid #e2664a; border-radius: 50% 46% 52% 48%; transform: rotate(-4deg); }
+.acc-box::after { border-radius: 2px 4px 3px 3px; transform: rotate(2deg); }
+.acc-strike::after { content: ""; position: absolute; left: 1px; right: 1px; top: 52%; border-top: 1.5px solid #e2664a; transform: rotate(-6deg); }
+.acc-dot { display: inline-block; width: 16px; height: 16px; margin: 0 7px; border-radius: 50%; border: 1px solid var(--control); }
+.np-tpl.np-default { grid-column: 1 / -1; padding: 6px 8px 12px; }

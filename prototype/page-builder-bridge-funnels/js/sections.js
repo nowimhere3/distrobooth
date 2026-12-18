@@ -113,7 +113,7 @@ function renderExtraElement(s, x, node) {
     price: ['span', 'sp-promo-price'],
     caption: [s.type === 'image' && !rowLayout(s, x.pageType) ? 'figcaption' : 'p', 'sp-extra-caption'],
   })[t];
-  return (t === 'headline' ? edHead : edText)(x, s, key, d.text, tag, cls, label, a);
+  return t === 'headline' ? edHead(x, s, key, d.text, tag, cls, label, a, true) : edText(x, s, key, d.text, tag, cls, label, a);
 }
 function renderHero(s, x) {
   const d = s.data, center = d.align === 'center', hosted = usesHostedImage(s), withArt = d.art === 'product' || hosted;
@@ -131,7 +131,7 @@ function renderHero(s, x) {
   const ctaLabel = x.hidePromoPrice && !explicit ? parsedHeroPrice(s, x.pageType)?.label ?? d.cta : d.cta;
   const markup = elementMarkup(s, x, {
     eyebrow: a => edText(x, s, 'eyebrow', d.eyebrow, 'div', 'sp-eyebrow', 'Small heading', a),
-    headline: a => edHead(x, s, 'headline', d.headline, x.mainElement === 'headline' ? 'h1' : 'h2', x.mainElement === 'headline' ? '' : 'sp-hero-headline', 'Main headline', a),
+    headline: a => edHead(x, s, 'headline', d.headline, x.mainElement === 'headline' ? 'h1' : 'h2', x.mainElement === 'headline' ? '' : 'sp-hero-headline', 'Main headline', a, true),
     sub: a => explicit && !x.edit && !rtPlain(d.sub).trim() ? '' : edRich(x, s, 'sub', 'sp-lead', 'Subheadline', a),
     cta: a => edBtn(x, s, 'cta', 'big', a, combined, ctaLabel),
     price: a => price && !combined && !x.hidePromoPrice ? edText(x, s, 'price', d.price, 'span', 'sp-promo-price', 'Promotional price', a) : '',
@@ -241,8 +241,8 @@ const SECTIONS = {
     defaults: p => ({url: '', caption: `See ${p.name} in action`, length: '1:30'}),
     render(s, x) {
       if (String(s.data.url ?? '').trim()) return workingVideo(s, x);
-      const tag = x.edit || x.thumb ? 'div' : 'button';
-      return `<div class="sp-w"><${tag} ${tag === 'button' ? 'type="button" data-act="sp-video" aria-label="Play video (placeholder)"' : ''} class="sp-vid"><span class="sp-play">${icon('play', 26)}</span><span class="sp-vcap">${edText(x, s, 'caption', s.data.caption, 'b', '', 'Video caption')}<small>${s.data.length ? esc(s.data.length) + ' · ' : ''}demo placeholder, no media loaded</small></span></${tag}></div>`;
+      if (!x.edit && !x.thumb) return '';   // an unconfigured video is an editor placeholder only
+      return `<div class="sp-w"><div class="sp-vid"><span class="sp-play">${icon('play', 26)}</span><span class="sp-vcap">${edText(x, s, 'caption', s.data.caption, 'b', '', 'Video caption')}<small>${s.data.length ? esc(s.data.length) + ' · ' : ''}demo placeholder, no media loaded</small></span></div></div>`;
     },
   },
   testimonials: {
@@ -335,7 +335,8 @@ function renderPage(doc, {edit = false, device = 'd', thumb = false, bridge = nu
   const st = doc.mobile.checkoutAfter;
   const moved = st && st !== 'same' && doc.sections.some(s => s.id === st && (s.type !== 'guarantee' || terms.enabled || edit));   // never follow a section that is not shown
   const ck = !bridge && doc.sections.find(s => s.type === 'checkout');
-  const trigger = ck && doc.sections.find(s => s.id === doc.mobile.buyAfter && buybarSection(s, terms));
+  const trigger = ck && doc.sections.find(s => s.id === doc.mobile.buyAfter && buybarSection(s, terms) &&
+    (edit || s.type !== 'video' || String(s.data.url ?? '').trim()));   // never wait on a section that is left out
   const hidePromoPrice = ck && ck.data.promoPrice === 'hide';
   const pageType = bridge ? 'bridge' : 'sales';
   const out = [];
@@ -376,6 +377,7 @@ function wrapSec(s, cls, c) {
   const custom = validHex(sty.bgc) ? sty.bgc : null, paint = custom ? ` style="--sec-bg:${custom}"` : '';
   const x = {p: c.p, doc: c.doc, edit: c.edit && !c.clone, device: c.device, thumb: c.thumb, bridge: c.bridge, preview: c.preview, dark: tone, ckId: c.ckId, pageType: c.pageType, mainElement: c.mainElement, terms: c.terms, legacyTerms: c.legacyTerms, hidePromoPrice: c.hidePromoPrice};
   let inner = reg.render(s, x);
+  if (!c.edit && !inner) return '';   // nothing to show: leave no empty band behind
   if (sty.box === 'card' || sty.border) inner = `<div class="sp-box${sty.box === 'card' ? ' sp-box-card' : ''}${sty.border ? ' sp-box-line' : ''}">${inner}</div>`;
   cls += custom ? ' sp-bg-custom' : Object.hasOwn(SEC_BG, sty.bg) ? ` sp-bg-${sty.bg}` : '';
   if (sectionBgTone(sty, c.lightBrand) !== null && tone !== c.pageDark) cls += ' sp-tone-' + (tone ? 'dark' : 'light');
@@ -447,7 +449,8 @@ function minimalSalesDoc(p) {
   hero.elsVersion = ELEMENT_VERSION;
   doc.sections = [
     hero,
-    sec('bullets', {heading: 'What you get', items: [p.perks || '[Write what the buyer gets]']}, {style: {align: 'center'}}),
+    sec('video', {url: '', caption: '', length: ''}),
+    sec('bullets', {heading: 'What you get', items: Array.from({length: 3}, () => '[Write a benefit your buyer gets]')}, {style: {align: 'center'}}),
     sec('checkout', secDefault('checkout', p)),
   ];
   return doc;

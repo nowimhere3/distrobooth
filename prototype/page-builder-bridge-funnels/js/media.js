@@ -117,12 +117,12 @@ document.addEventListener('error', imageSettled, true);
 function workingVideo(s, x) {
   const d = s.data, video = parseVideo(d.url);
   if (video.error) return `<div class="sp-w"><div class="media-video-note">${esc(video.error)}</div></div>`;
-  const caption = d.caption || video.provider + ' video';
-  const action = x.edit ? btn('st-test-video', 'Test video', 'b-soft b-sm', s.id)
-    : x.thumb ? '' : `<button class="btn b-primary b-sm" type="button" data-act="media-play">Play video</button>`;
+  const play = esc(rtPlain(d.playLabel).trim() || 'Play video');
+  const action = x.edit ? btn('st-test-video', play, 'b-primary b-sm', s.id)
+    : x.thumb ? '' : `<button class="btn b-primary b-sm" type="button" data-act="media-play">${play}</button>`;
   return `<div class="sp-w"><div class="media-video" data-video="${esc(d.url)}"${!x.edit && !x.thumb && d.autoplay === true ? ' data-media-auto' : ''}>
     <div class="media-cover"><span class="sp-play">${icon('play', 26)}</span>
-      <div>${edText(x, s, 'caption', caption, 'b', '', 'Video caption')}<small>${esc(video.provider)}${d.length ? ' · ' + esc(d.length) : ''}</small></div>${action}</div>
+      <div>${edText(x, s, 'caption', d.caption || '', 'b', '', 'Video caption')}${d.length ? '<small>' + esc(d.length) + '</small>' : ''}</div>${action}</div>
   </div></div>`;
 }
 function mountVideo(shell, video, {muted = false, focus = false} = {}) {
@@ -152,7 +152,7 @@ ACT['media-play'] = el => {
 function testStudioVideo(s) {
   const video = parseVideo(s?.data.url);
   if (video.error) { toast(video.error); return; }
-  openModal('Test video', '<div class="media-video media-test"></div>', {foot: btn('close-modal', 'Close', 'b-primary')});
+  openModal('Play video', '<div class="media-video media-test"></div>', {foot: btn('close-modal', 'Close', 'b-primary')});
   const shell = $('#modal .media-test');
   // Unload before another test opens, and when the dialog closes (Escape or Close).
   $('#modal').addEventListener('close', () => { if (!$('#modal').open) shell.replaceChildren(); }, {once: true});
