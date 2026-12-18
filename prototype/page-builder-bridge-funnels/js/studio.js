@@ -1,107 +1,11 @@
 'use strict';
-/* Hosted Sales Page Studio + page renderer + bullet import workflow.
+/* Universal Page Studio (sales pages) + published page route + bullet import workflow.
+   Sections, the renderer and templates live in sections.js; rich text in richtext.js.
    The renderer uses CSS container queries, so the same markup adapts in the
    editor's phone preview and on a real phone. No third-party fonts/images. */
 
-const SECTION_TYPES = {
-  hero: ['Hero', 'bolt'], text: ['Text', 'page'], bullets: ['Bullet points', 'check'], benefits: ['Benefits & features', 'star'],
-  image: ['Image', 'eye'], video: ['Video', 'play'], testimonials: ['Testimonials', 'msg'], checkout: ['Checkout', 'cart'],
-  guarantee: ['Guarantee', 'shield'], cta: ['Call to action', 'right'], faq: ['FAQ', 'info'],
-};
-const FONTS = {
-  sans: ['Modern sans', 'system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif', 'system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif'],
-  editorial: ['Editorial serif', 'Georgia,"Iowan Old Style","Palatino Linotype",serif', 'system-ui,-apple-system,"Segoe UI",Arial,sans-serif'],
-  rounded: ['Friendly rounded', 'ui-rounded,"SF Pro Rounded","Segoe UI Variable Display","Segoe UI",system-ui,sans-serif', 'ui-rounded,"Segoe UI",system-ui,sans-serif'],
-  classic: ['Classic', '"Palatino Linotype",Palatino,"Book Antiqua",Georgia,serif', '"Palatino Linotype",Palatino,Georgia,serif'],
-};
-const BGS = [['#fbf8f3', 'Warm paper'], ['#ffffff', 'White'], ['#eef2f6', 'Mist'], ['#15131c', 'Midnight']];
-const BRANDS = ['#5c49cb', '#d54224', '#1c6959', '#2a58bc', '#b14b67', '#1d1b24'];
-let sid = 100;
-const nid = () => 's' + (++sid) + Math.random().toString(36).slice(2, 5);
-const pageDefault = () => ({
-  product: 'cutroom', slug: 'cutroom',
-  theme: {font: 'sans', brand: '#5c49cb', bg: '#fbf8f3', radius: 'round'},
-  mobile: {stickyBar: true, compactHero: true, collapseBullets: true, checkoutAfter: 'same'},
-  listingSync: true,
-  sections: [
-    {id: 'hero', type: 'hero', show: {d: true, m: true}, data: {eyebrow: 'For podcasters, streamers and course creators', headline: 'Turn one recording into a week of clips.', sub: 'Cutroom finds the moments worth posting, frames them for vertical video and adds captions that stay inside the safe zone. In your browser, on your own files.', cta: 'Get Cutroom · $39', art: 'product'}},
-    {id: 'video', type: 'video', show: {d: true, m: true}, data: {url: '', caption: 'Watch a 58-minute episode become 12 clips', length: '2:14'}},
-    {id: 'problem', type: 'text', show: {d: true, m: true}, data: {heading: 'Your recordings are full of great moments. Finding them takes forever.', body: 'You recorded an hour of good conversation. Somewhere in there are six clips that would travel. But scrubbing, cropping and captioning each one eats an afternoon, so most never get posted.\n\nCutroom does the scrubbing for you. Drop in the file, pick a format and arrange the best moments on a simple timeline.'}},
-    {id: 'bullets', type: 'bullets', show: {d: true, m: true}, data: {heading: 'What you get', items: ['Highlights found from speech, laughter and topic changes', 'Vertical, square and wide exports from one timeline', 'Captions that stay inside each platform’s safe zone', 'Title cards and simple animations', 'Works on local files: nothing is uploaded', 'One-time license with a year of updates']}},
-    {id: 'benefits', type: 'benefits', show: {d: true, m: true}, data: {heading: 'Built for how you actually publish', items: [{t: 'Minutes, not afternoons', b: 'Most episodes are clipped before your coffee cools.'}, {t: 'Private by default', b: 'Your video never leaves your computer.'}, {t: 'No subscription required', b: 'Buy once, or go monthly if you prefer.'}]}},
-    {id: 'quotes', type: 'testimonials', show: {d: true, m: true}, data: {heading: 'Creators who switched', items: [{quote: 'I used to post one clip a week. Now it’s one a day, and editing takes less time than before.', name: 'Priya R.', role: 'Podcast host'}, {quote: 'The caption safe zones alone saved me from re-exporting half my shorts.', name: 'Jonah B.', role: 'Streamer'}, {quote: 'Finally a clipping tool that doesn’t want my files on its server.', name: 'Lucía F.', role: 'Course creator'}]}},
-    {id: 'checkout', type: 'checkout', show: {d: true, m: true}, data: {heading: 'Get Cutroom today', layout: 'split', bump: true}},
-    {id: 'guarantee', type: 'guarantee', show: {d: true, m: true}, data: {days: 30, heading: '30-day money-back guarantee', body: 'Use Cutroom on your next three episodes. If it doesn’t save you time, email us within 30 days for a full refund. No forms, no questions.'}},
-    {id: 'faq', type: 'faq', show: {d: true, m: true}, data: {heading: 'Questions', items: [{q: 'Does it work on Windows and Mac?', a: 'Yes. It runs in any modern desktop browser.'}, {q: 'Do I need a paid AI service?', a: 'No. Cutroom runs on your own computer without extra subscriptions.'}, {q: 'What is the Studio Pack?', a: 'An optional add-on with caption styles, title animations and export presets. Add it at checkout, or earn it by sharing.'}]}},
-  ],
-});
 function PAGE() { return curPage().draft; }   // the working draft of the page open in the Studio
-const secDefault = type => ({
-  hero: {eyebrow: 'Eyebrow', headline: 'A clear promise', sub: 'One sentence on who it is for and what changes.', cta: 'Get it now', art: 'product'},
-  text: {heading: 'A heading', body: 'Write a short paragraph.'},
-  bullets: {heading: 'What you get', items: ['First benefit', 'Second benefit', 'Third benefit']},
-  benefits: {heading: 'Why it works', items: [{t: 'Benefit', b: 'Explain it in one line.'}, {t: 'Benefit', b: 'Explain it in one line.'}]},
-  image: {caption: 'Product screenshot', alt: 'Cutroom timeline with clips', style: 'product'},
-  video: {url: '', caption: 'Product walkthrough', length: '1:30'},
-  testimonials: {heading: 'What customers say', items: [{quote: 'A short, specific quote.', name: 'Name', role: 'Role'}]},
-  checkout: {heading: 'Get it today', layout: 'split', bump: true},
-  guarantee: {days: 30, heading: '30-day money-back guarantee', body: 'If it is not right for you, email us for a full refund.'},
-  cta: {heading: 'Ready to start?', sub: 'Join creators who publish more with less editing.', button: 'Get Cutroom'},
-  faq: {heading: 'Questions', items: [{q: 'A common question?', a: 'A direct answer.'}]},
-}[type]);
 
-/* =========================== RENDERER =========================== */
-const isDark = hex => { const h = hex.replace('#', ''); const [r, g, b] = [0, 2, 4].map(i => parseInt(h.slice(i, i + 2), 16)); return (r * 299 + g * 587 + b * 114) / 1000 < 128; };
-function renderPage(doc, {edit = false, device = 'd'} = {}) {
-  const th = doc.theme, f = FONTS[th.font] || FONTS.sans, p = product(doc.product);
-  const dark = isDark(th.bg);
-  const st = doc.mobile.checkoutAfter;
-  const moved = st && st !== 'same' && doc.sections.some(s => s.id === st);
-  const ck = doc.sections.find(s => s.type === 'checkout');
-  const out = [];
-  for (const s of doc.sections) {
-    let cls = (s.show.d ? '' : ' hide-d') + (s.show.m ? '' : ' hide-m');
-    if (s.type === 'checkout' && moved) cls += ' hide-m';
-    out.push(wrapSec(s, sectionHTML(s, p, doc, 'checkout'), cls, edit, device));
-    if (moved && s.id === st && ck) out.push(wrapSec(ck, sectionHTML(ck, p, doc, 'checkout-m'), ' only-m' + (ck.show.m ? '' : ' hide-m'), edit, device, true));
-  }
-  return `<div class="sp ${dark ? 'sp-dark' : ''} sp-r-${th.radius} ${doc.mobile.compactHero ? 'sp-compact' : ''} ${edit ? 'sp-edit sp-dev-' + device : ''}" style="--brand:${th.brand};--bg:${th.bg};--hf:${f[1]};--bf:${f[2]}">
-    ${out.join('')}
-    <footer class="sp-foot"><span>© 2026 Kite Studio · Demo page with fictional testimonials</span><span>${logoMark(14)} Checkout by DistroBooth</span></footer>
-    ${doc.mobile.stickyBar && ck ? `<div class="sp-buybar"><div><b>${esc(p.name)}</b><small data-bar-price="${p.id}" data-suffix=" · 30-day guarantee">${priceLine(p)} · 30-day guarantee</small></div><a class="sp-btn" href="#checkout" data-act="goto-checkout">Buy now</a></div>` : ''}
-  </div>`;
-}
-function wrapSec(s, inner, cls, edit, device, clone = false) {
-  const hidden = (device === 'm' && !s.show.m) || (device === 'd' && !s.show.d);
-  if (!edit) return `<section class="sp-s sp-${s.type}${cls}">${inner}</section>`;
-  const [label, ic] = SECTION_TYPES[s.type];
-  return `<section class="sp-s sp-${s.type}${cls} ${S.studio.sel === s.id ? 'sel' : ''} ${hidden ? 'is-hidden' : ''}" data-act="st-pick" data-v="${s.id}"><span class="sp-tag">${icon(ic, 12)} ${label}${clone ? ' · mobile position' : ''}${hidden ? ' · hidden on ' + (device === 'm' ? 'mobile' : 'desktop') : ''}</span>${inner}</section>`;
-}
-function sectionHTML(s, p, doc, ckId) {
-  const d = s.data;
-  switch (s.type) {
-    case 'hero': return `<div class="sp-w sp-hero-g"><div class="sp-hero-t"><div class="sp-eyebrow">${esc(d.eyebrow)}</div><h1>${esc(d.headline)}</h1><p class="sp-lead">${esc(d.sub)}</p>
-      <a class="sp-btn big" href="#checkout" data-act="goto-checkout">${esc(d.cta)}</a><small class="sp-trust">${icon('shield', 13)} 30-day guarantee · one-time price · secure checkout</small></div>
-      ${d.art === 'product' ? `<div class="sp-hero-art">${art(p, true)}</div>` : ''}</div>`;
-    case 'text': return `<div class="sp-w sp-narrow"><h2>${esc(d.heading)}</h2>${String(d.body).split(/\n\s*\n/).map(x => `<p>${esc(x)}</p>`).join('')}</div>`;
-    case 'bullets': {
-      const li = items => items.map(b => `<li>${icon('check', 16)}<span>${esc(b)}</span></li>`).join('');
-      const items = d.items || [];
-      const collapse = doc.mobile.collapseBullets && items.length > 4;
-      return `<div class="sp-w sp-narrow"><h2>${esc(d.heading)}</h2><ul class="sp-bul ${collapse ? 'only-d' : ''}">${li(items)}</ul>
-        ${collapse ? `<div class="only-m"><ul class="sp-bul">${li(items.slice(0, 4))}</ul><details class="sp-more"><summary>Show all ${items.length}</summary><ul class="sp-bul">${li(items.slice(4))}</ul></details></div>` : ''}</div>`;
-    }
-    case 'benefits': return `<div class="sp-w"><h2 class="c">${esc(d.heading)}</h2><div class="sp-ben">${(d.items || []).map((b, i) => `<div><span class="sp-num">${String(i + 1).padStart(2, '0')}</span><b>${esc(b.t)}</b><p>${esc(b.b)}</p></div>`).join('')}</div></div>`;
-    case 'image': return `<div class="sp-w"><figure class="sp-fig">${d.style === 'product' ? art(p, true) : `<div class="sp-grad"></div>`}<figcaption>${esc(d.caption)}</figcaption></figure></div>`;
-    case 'video': return `<div class="sp-w"><button type="button" class="sp-video" data-act="sp-video" aria-label="Play video (placeholder)"><span class="sp-play">${icon('play', 26)}</span><span class="sp-vcap"><b>${esc(d.caption)}</b><small>${esc(d.length)} · demo placeholder, no media loaded</small></span></button></div>`;
-    case 'testimonials': return `<div class="sp-w"><h2 class="c">${esc(d.heading)}</h2><div class="sp-quotes">${(d.items || []).map(q => `<figure><div class="sp-stars" aria-label="5 stars">${'★'.repeat(5)}</div><blockquote>“${esc(q.quote)}”</blockquote><figcaption><b>${esc(q.name)}</b> · ${esc(q.role)}</figcaption></figure>`).join('')}</div></div>`;
-    case 'checkout': return `<div class="sp-w" id="${ckId}" data-ckw>${checkoutBlock(p, {theme: isDark(doc.theme.bg) ? 'dark' : 'light', heading: d.heading, layout: d.layout, bumpOn: d.bump})}</div>`;
-    case 'guarantee': return `<div class="sp-w sp-narrow"><div class="sp-guar"><div class="sp-seal"><b>${esc(d.days)}</b><small>day</small></div><div><h3>${esc(d.heading)}</h3><p>${esc(d.body)}</p></div></div></div>`;
-    case 'cta': return `<div class="sp-w sp-narrow c"><h2>${esc(d.heading)}</h2><p class="sp-lead">${esc(d.sub)}</p><a class="sp-btn big" href="#checkout" data-act="goto-checkout">${esc(d.button)}</a></div>`;
-    case 'faq': return `<div class="sp-w sp-narrow"><h2>${esc(d.heading)}</h2>${(d.items || []).map(x => `<details class="sp-faq"><summary>${esc(x.q)}</summary><p>${esc(x.a)}</p></details>`).join('')}</div>`;
-  }
-  return '';
-}
 ACT['sp-video'] = el => { if (!el.closest('.st-canvas')) toast('Demo video placeholder · no media is loaded'); };
 
 /* =========================== PUBLISHED PAGE =========================== */
@@ -138,150 +42,356 @@ function watchBuybar() {
 }
 
 /* =========================== STUDIO =========================== */
+/* Layout: header (page, status, device, publish) · left: Sections / Design / Mobile / Listing · centre: formatting bar + the page
+   rendered at a real viewport width (1280 desktop, 390 phone), scaled to fit · right: the selected section's inspector.
+   Text is edited directly on the page; the inspector carries the same fields plus section style. */
+const VIEWPORT = {d: 1280, m: 390};
+const stDev = () => S.studio.device === 'mobile' ? 'm' : 'd';
+const secById = id => PAGE().sections.find(s => s.id === id);
+const SEL = () => secById(S.studio.sel);
+// field paths such as 'heading', 'items.2' and 'items.2.t' use getPath/setPath from campaigns.js
+
 route('seller/studio', () => {
-  const pg = curPage(), doc = pg.draft, st = S.studio, p = product(doc.product), pst = pageState(pg), prev = publishedRev(pg);
+  const pg = curPage(), doc = pg.draft, st = S.studio, pst = pageState(pg), prev = publishedRev(pg);
   st.pageId = pg.id;
   if (!doc.sections.some(s => s.id === st.sel)) st.sel = doc.sections[0]?.id;
-  const sel = doc.sections.find(s => s.id === st.sel);
-  const hasCk = doc.sections.some(s => s.type === 'checkout');
-  const panel = st.panel || 'content';
-  const html = `<div class="studio dark">
+  const mob = st.device === 'mobile', dev = mob ? 'm' : 'd';
+  const html = `<div class="studio dark" style="--pbrand:${esc(doc.theme.brand)}">
     <header class="st-top">
       <a class="st-back" href="#/seller/command" aria-label="Back to seller workspace">${icon('back', 18)}</a>
       <div class="st-title"><select class="st-pgsel" data-on="st-page" aria-label="Page">${PGS().order.map(id => { const q = PGS().byId[id]; return `<option value="${q.id}" ${q.id === pg.id ? 'selected' : ''}>${esc(product(q.draft.product).name)} · sales page</option>`; }).join('')}</select><small>${titleSmall(pg)}</small></div>
-      <span class="st-prod ${hasCk ? 'ok' : ''}">${icon(hasCk ? 'check' : 'cart', 14)} ${hasCk ? 'Checkout: ' + esc(p.name) + ' $' + p.price : 'No checkout in page'}</span>
+      ${prodChip(doc)}
       <span class="grow"></span>
-      <div class="seg" role="group" aria-label="Preview device"><button type="button" data-act="st-dev" data-v="desktop" aria-pressed="${st.device !== 'mobile'}" title="Desktop preview">${icon('monitor', 16)}</button><button type="button" data-act="st-dev" data-v="mobile" aria-pressed="${st.device === 'mobile'}" title="Mobile preview">${icon('phone', 16)}</button></div>
+      <div class="seg st-devseg" role="group" aria-label="Preview size"><button type="button" data-act="st-dev" data-v="desktop" aria-pressed="${!mob}" title="Desktop preview (1280px)">${icon('monitor', 15)}<span>Desktop</span></button><button type="button" data-act="st-dev" data-v="mobile" aria-pressed="${mob}" title="Mobile preview (390px)">${icon('phone', 15)}<span>Mobile</span></button></div>
+      <span class="st-sep" aria-hidden="true"></span>
       ${btn('st-new-page', icon('plus', 15) + ' New page', 'b-ghost b-sm')}
-      ${btn('st-import', icon('wand', 15) + ' Import bullets', 'b-ghost b-sm')}
       ${btn('st-history', icon('clock', 15) + ' History', 'b-ghost b-sm')}
       ${a('page/' + doc.slug + '?preview=1', icon('eye', 15) + ' Preview draft', 'btn b-ghost b-sm')}
       ${prev ? a('page/' + doc.slug, icon('globe', 15) + ' View live', 'btn b-ghost b-sm') : ''}
       ${btn('st-publish', pubLabel(pst), 'b-primary b-sm')}
     </header>
     <div class="st-body">
-      <aside class="st-left">
-        <div class="tabs sm">${[['content', 'Sections'], ['theme', 'Style'], ['mobile', 'Mobile'], ['listing', 'Listing']].map(([k, l]) => `<button type="button" data-act="st-panel" data-v="${k}" aria-selected="${panel === k}">${l}</button>`).join('')}</div>
-        ${panel === 'content' ? `
-          ${hasCk ? '' : `<button type="button" class="st-insert" data-act="st-insert-ck">${icon('cart', 18)}<span><b>Insert checkout</b><small>${esc(p.name)} · $${p.price} · one click</small></span>${icon('plus', 16)}</button>`}
-          <ol class="st-list" aria-label="Page sections">${doc.sections.map((s, i) => { const [label, ic] = SECTION_TYPES[s.type]; return `<li class="st-li ${s.id === st.sel ? 'on' : ''} ${s.type === 'checkout' ? 'is-ck' : ''}" draggable="true" data-sid="${s.id}">
-            <span class="grip" aria-hidden="true">${icon('grip', 14)}</span>
-            <button type="button" class="st-li-b" data-act="st-pick" data-v="${s.id}">${icon(ic, 15)}<span>${label}<small>${esc(sectionTitle(s))}</small></span></button>
-            <span class="st-vis">${btn('st-vis', icon('monitor', 13), 'iconbtn ' + (s.show.d ? 'on' : ''), s.id + ':d', `title="${s.show.d ? 'Shown' : 'Hidden'} on desktop" aria-pressed="${s.show.d}"`)}${btn('st-vis', icon('phone', 13), 'iconbtn ' + (s.show.m ? 'on' : ''), s.id + ':m', `title="${s.show.m ? 'Shown' : 'Hidden'} on mobile" aria-pressed="${s.show.m}"`)}</span>
-            <span class="st-mv">${i ? btn('st-move', icon('up', 13), 'iconbtn', s.id + ':-1', 'aria-label="Move up"') : ''}${i < doc.sections.length - 1 ? btn('st-move', icon('down', 13), 'iconbtn', s.id + ':1', 'aria-label="Move down"') : ''}</span></li>`; }).join('')}</ol>
-          <div class="st-add"><b>${icon('plus', 14)} Add a section</b><div>${Object.entries(SECTION_TYPES).filter(([k]) => k !== 'checkout' || !hasCk).map(([k, [l, ic]]) => `<button type="button" data-act="st-add" data-v="${k}">${icon(ic, 14)}${l}</button>`).join('')}</div></div>
-          <p class="fine">Drag sections, or use the arrows. Checkout can sit anywhere: here it is near the bottom, with the guarantee and FAQ beneath it.</p>` : ''}
-        ${panel === 'theme' ? `
-          <div class="st-grp"><b>Font</b>${Object.entries(FONTS).map(([k, [l, hf]]) => `<button type="button" class="st-font ${doc.theme.font === k ? 'on' : ''}" data-act="st-theme" data-k="font" data-v="${k}" style="font-family:${esc(hf)}" aria-pressed="${doc.theme.font === k}">${l}<small>Aa · Turn one recording into a week of clips</small></button>`).join('')}</div>
-          <div class="st-grp"><b>Brand color</b><div class="swatches">${BRANDS.map(c => `<button type="button" style="background:${c}" data-act="st-theme" data-k="brand" data-v="${c}" aria-pressed="${doc.theme.brand === c}" aria-label="Brand ${c}"></button>`).join('')}<label class="swc" title="Custom color"><input type="color" value="${esc(doc.theme.brand)}" data-on="st-color" data-k="brand" aria-label="Custom brand color"></label></div></div>
-          <div class="st-grp"><b>Background</b><div class="bgs">${BGS.map(([c, l]) => `<button type="button" data-act="st-theme" data-k="bg" data-v="${c}" aria-pressed="${doc.theme.bg === c}"><i style="background:${c}"></i>${l}</button>`).join('')}</div></div>
-          <div class="st-grp"><b>Buttons & corners</b><div class="seg seg-txt">${[['round', 'Round'], ['soft', 'Soft'], ['square', 'Square']].map(([k, l]) => `<button type="button" data-act="st-theme" data-k="radius" data-v="${k}" aria-pressed="${doc.theme.radius === k}">${l}</button>`).join('')}</div></div>
-          <p class="fine">System fonts only: pages load fast and nothing is fetched from font services.</p>` : ''}
-        ${panel === 'mobile' ? `
-          <p class="sm muted">Phones get their own layout, not a shrunken desktop.</p>
-          <div class="checks">${toggle('st-mob', doc.mobile.stickyBar, 'Sticky “Buy now” bar', 'stickyBar')}${toggle('st-mob', doc.mobile.compactHero, 'Compact hero: image below the headline', 'compactHero')}${toggle('st-mob', doc.mobile.collapseBullets, 'Collapse long bullet lists after 4', 'collapseBullets')}</div>
-          <label class="fld"><span>On phones, place checkout</span><select data-on="st-ckafter">${[['same', 'Same place as desktop'], ...doc.sections.filter(s => s.type !== 'checkout').map(s => [s.id, 'After ' + SECTION_TYPES[s.type][0].toLowerCase() + ': ' + sectionTitle(s).slice(0, 28)])].map(([v, l]) => `<option value="${esc(v)}" ${doc.mobile.checkoutAfter === v ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></label>
-          <p class="fine">Per-section visibility is on each section’s phone icon. Testimonials become a swipeable row on phones, and wallet buttons come first in checkout.</p>
-          ${st.device !== 'mobile' ? btn('st-dev', icon('phone', 14) + ' Switch preview to mobile', 'b-ghost b-sm', 'mobile') : ''}` : ''}
-        ${panel === 'listing' ? `
-          <p class="sm muted">Your marketplace listing can reuse the <b>published</b> page content. One source, two layouts. Drafts never appear on the listing.</p>
-          <div class="checks">${toggle('st-sync', doc.listingSync, 'Use headline, bullets and testimonials on my listing')}</div>
-          <p class="sm"><b>Listing right now:</b> ${esc(listingContent(p).reason)}. ${pst === 'changes' ? 'Draft edits, including this switch, reach the listing only when you republish.' : ''}</p>
-          ${a('shop/' + p.id, icon('store', 14) + ' Open listing', 'btn b-ghost b-sm')}
-          <p class="fine">Listing = short, scannable, marketplace chrome. Hosted page = long-form, your brand, checkout in the flow. ${cap('extends')}</p>` : ''}
-      </aside>
-      <main class="st-canvas ${st.device === 'mobile' ? 'mob' : ''}" aria-label="Page preview">
-        <div class="st-frame">${st.device === 'mobile' ? '<div class="st-notch"></div>' : `<div class="st-chrome"><i></i><i></i><i></i><span>${icon('lock', 11)} kite.distrobooth.example/${esc(doc.slug)}</span></div>`}
-          <div class="st-scroll">${renderPage(doc, {edit: true, device: st.device === 'mobile' ? 'm' : 'd'})}</div></div>
+      <aside class="st-left" aria-label="Page panels">${leftPanel(pg)}</aside>
+      <main class="st-canvas" aria-label="Page canvas">
+        ${fmtBar()}
+        <div class="st-stage ${mob ? 'mob' : ''}">
+          <div class="st-frame">${mob ? '<div class="st-notch"></div>' : `<div class="st-chrome"><i></i><i></i><i></i><span>${icon('lock', 11)} kite.distrobooth.example/${esc(doc.slug)}</span></div>`}
+            <div class="st-scroll"><div class="st-fit"><div class="st-vp" style="width:${VIEWPORT[dev]}px">${renderPage(doc, {edit: true, device: dev})}</div></div></div>
+          </div>
+          <div class="st-cap"><span class="fb-hint" aria-live="polite">${icon('edit', 13)}<span>Click any text on the page to edit it</span></span>${mob ? `${icon('phone', 13)} <span>Phone preview · 390px wide</span>` : `${icon('monitor', 13)} <span>Desktop preview · 1280px wide</span><span class="seg sm st-zoom" role="group" aria-label="Zoom"><button type="button" data-act="st-zoom" data-v="fit" aria-pressed="${st.zoom !== '100'}">Fit <b class="st-zl"></b></button><button type="button" data-act="st-zoom" data-v="100" aria-pressed="${st.zoom === '100'}">100%</button></span>`}</div>
+        </div>
       </main>
-      <aside class="st-right">${sel ? inspector(sel) : '<p class="muted">Select a section.</p>'}</aside>
+      <aside class="st-right" aria-label="Section inspector">${rightPanel()}</aside>
     </div></div>`;
-  return {title: 'Sales page studio', html};
+  return {title: 'Sales page studio', html, after: studioAfter};
 });
 function titleSmall(pg) {
   const pst = pageState(pg), prev = publishedRev(pg);
-  return `${status(pst === 'published' ? 'live' : pst === 'changes' ? 'scheduled' : 'draft', PAGE_STATE_LABEL[pst])} ${prev ? 'Live: revision ' + prev.number : 'Not public'} · kite.distrobooth.example/${esc(pg.draft.slug)}`;
+  return `${status(pst === 'published' ? 'live' : pst === 'changes' ? 'scheduled' : 'draft', PAGE_STATE_LABEL[pst])} ${prev ? 'Live: revision ' + prev.number : 'Not public'}`;
 }
 const pubLabel = pst => icon('globe', 15) + (pst === 'draft' ? ' Publish' : pst === 'changes' ? ' Republish' : ' Published');
+function prodChip(doc) {
+  const p = product(doc.product), hasCk = doc.sections.some(s => s.type === 'checkout');
+  return `<span class="st-prod ${hasCk ? 'ok' : ''}">${icon(hasCk ? 'check' : 'cart', 14)} ${hasCk ? 'Checkout: ' + esc(p.name) + ' $' + p.price : 'No checkout in page'}</span>`;
+}
 function sectionTitle(s) { const d = s.data; return d.headline || d.heading || d.caption || (s.type === 'checkout' ? product(PAGE().product).name : ''); }
-function inspector(s) {
-  const d = s.data, [label, ic] = SECTION_TYPES[s.type];
-  const f = (k, l, type = 'input', extra = '') => type === 'textarea'
-    ? `<label class="fld"><span>${l}</span><textarea rows="${extra || 3}" data-on="st-f" data-k="${k}">${esc(d[k])}</textarea></label>`
-    : `<label class="fld"><span>${l}</span><input value="${esc(d[k])}" data-on="st-f" data-k="${k}" ${extra}></label>`;
-  const lines = (k, l, fmt, hint) => `<label class="fld"><span>${l}</span><textarea rows="7" data-on="st-lines" data-k="${k}" data-fmt="${fmt}">${esc(linesOf(d[k], fmt))}</textarea><small class="muted">${hint}</small></label>`;
-  let body = '';
-  if (s.type === 'hero') body = f('eyebrow', 'Eyebrow') + f('headline', 'Main headline', 'textarea', 2) + f('sub', 'Subheadline', 'textarea', 4) + f('cta', 'Button text') + `<label class="fld"><span>Visual</span><select data-on="st-fsel" data-k="art"><option value="product" ${d.art === 'product' ? 'selected' : ''}>Product art</option><option value="none" ${d.art === 'none' ? 'selected' : ''}>None</option></select></label>`;
-  if (s.type === 'text') body = f('heading', 'Heading', 'textarea', 2) + f('body', 'Body text', 'textarea', 8);
-  if (s.type === 'bullets') body = f('heading', 'Heading') + lines('items', 'Bullets', 'plain', 'One bullet per line') + `<button type="button" class="st-ai" data-act="st-import">${icon('wand', 16)}<span><b>Write bullets with your own AI assistant</b><small>Get the skill, generate, paste back here</small></span></button>`;
-  if (s.type === 'benefits') body = f('heading', 'Heading') + lines('items', 'Benefits', 'tb', 'One per line: Title | description');
-  if (s.type === 'testimonials') body = f('heading', 'Heading') + lines('items', 'Testimonials', 'qnr', 'One per line: quote | name | role. Use real, permitted quotes only.');
-  if (s.type === 'faq') body = f('heading', 'Heading') + lines('items', 'Questions', 'qa', 'One per line: question | answer');
-  if (s.type === 'video') body = f('url', 'Video link', 'input', 'placeholder="YouTube, Vimeo or Loom URL"') + f('caption', 'Caption') + f('length', 'Length') + '<p class="fine">Prototype shows a placeholder. Nothing is embedded or fetched.</p>';
-  if (s.type === 'image') body = f('caption', 'Caption') + f('alt', 'Alt text (for screen readers)') + `<button type="button" class="btn b-ghost b-sm" data-act="st-upload">${icon('upload', 14)} Replace image</button>`;
-  if (s.type === 'guarantee') body = f('days', 'Days', 'input', 'type="number" min="0" max="365"') + f('heading', 'Heading') + f('body', 'Promise', 'textarea', 4);
-  if (s.type === 'cta') body = f('heading', 'Heading') + f('sub', 'Supporting line', 'textarea', 2) + f('button', 'Button text');
-  if (s.type === 'checkout') body = `<label class="fld"><span>Product</span><select disabled><option>${esc(product(PAGE().product).name)} · $${product(PAGE().product).price} one-time${product(PAGE().product).plan ? ' · $' + product(PAGE().product).plan + '/mo' : ''} (connected)</option></select></label>` + f('heading', 'Heading') +
-    `<label class="fld"><span>Layout</span><select data-on="st-fsel" data-k="layout"><option value="split" ${d.layout === 'split' ? 'selected' : ''}>Form + order summary</option><option value="stack" ${d.layout === 'stack' ? 'selected' : ''}>Single column</option></select></label>
-    <div class="checks">${toggle('st-bump', d.bump, 'Show the Studio Pack order bump (unticked)')}</div>
-    <p class="fine">${icon('lock', 12)} The bump is always unticked with its price shown. ${a('seller/recovery', 'Bump & recovery settings')}</p>`;
-  return `<div class="ins-h">${icon(ic, 16)}<b>${label}</b><span class="grow"></span>${btn('st-dup', icon('copy', 14), 'iconbtn', s.id, 'title="Duplicate section"')}${btn('st-del', icon('trash', 14), 'iconbtn', s.id, 'title="Delete section"')}</div>
-    <div class="ins-vis">${toggle('st-vis', s.show.d, 'Desktop', s.id + ':d')}${toggle('st-vis', s.show.m, 'Mobile', s.id + ':m')}</div>${body}`;
+
+/* ---------- left panels ---------- */
+function leftPanel(pg) {
+  const doc = pg.draft, st = S.studio, panel = st.panel || 'content';
+  const tabs = `<div class="tabs sm st-tabs" role="tablist">${[['content', 'Sections'], ['theme', 'Design'], ['mobile', 'Mobile'], ['listing', 'Listing']].map(([k, l]) => `<button type="button" role="tab" data-act="st-panel" data-v="${k}" aria-selected="${panel === k}">${l}</button>`).join('')}</div>`;
+  return tabs + ({content: sectionsPanel, theme: designPanel, mobile: mobilePanel, listing: listingPanel}[panel] || sectionsPanel)(pg);
 }
-function linesOf(items, fmt) {
-  if (fmt === 'plain') return (items || []).join('\n');
-  if (fmt === 'tb') return (items || []).map(x => x.t + ' | ' + x.b).join('\n');
-  if (fmt === 'qnr') return (items || []).map(x => [x.quote, x.name, x.role].join(' | ')).join('\n');
-  if (fmt === 'qa') return (items || []).map(x => x.q + ' | ' + x.a).join('\n');
+function sectionsPanel(pg) {
+  const doc = pg.draft, st = S.studio, p = product(doc.product), hasCk = doc.sections.some(s => s.type === 'checkout');
+  return `${hasCk ? '' : `<button type="button" class="st-insert" data-act="st-insert-ck">${icon('cart', 18)}<span><b>Insert checkout</b><small>${esc(p.name)} · $${p.price} · one click</small></span>${icon('plus', 16)}</button>`}
+    <div class="st-ph"><b>Page outline</b><small>${doc.sections.length} section${doc.sections.length === 1 ? '' : 's'}</small></div>
+    <ol class="st-list" aria-label="Page sections">${doc.sections.map((s, i) => { const reg = SECTIONS[s.type]; return `<li class="st-li ${s.id === st.sel ? 'on' : ''} ${s.type === 'checkout' ? 'is-ck' : ''}" draggable="true" data-sid="${s.id}">
+      <span class="grip" aria-hidden="true" title="Drag to reorder">${icon('grip', 14)}</span>
+      <button type="button" class="st-li-b" data-act="st-pick" data-v="${s.id}">${icon(reg.icon, 15)}<span><b>${reg.label}</b><small>${esc(sectionTitle(s))}</small></span></button>
+      ${s.show.d && s.show.m ? '' : `<span class="st-hid">Hidden: ${[!s.show.d && 'desktop', !s.show.m && 'mobile'].filter(Boolean).join(', ')}</span>`}
+      <span class="st-vis">${btn('st-vis', icon('monitor', 13), 'iconbtn ' + (s.show.d ? 'on' : ''), s.id + ':d', `title="${s.show.d ? 'Shown' : 'Hidden'} on desktop" aria-label="${reg.label}: ${s.show.d ? 'shown' : 'hidden'} on desktop" aria-pressed="${s.show.d}"`)}${btn('st-vis', icon('phone', 13), 'iconbtn ' + (s.show.m ? 'on' : ''), s.id + ':m', `title="${s.show.m ? 'Shown' : 'Hidden'} on mobile" aria-label="${reg.label}: ${s.show.m ? 'shown' : 'hidden'} on mobile" aria-pressed="${s.show.m}"`)}</span>
+      <span class="st-mv">${i ? btn('st-move', icon('up', 13), 'iconbtn', s.id + ':-1', `aria-label="Move ${reg.label} up"`) : '<i></i>'}${i < doc.sections.length - 1 ? btn('st-move', icon('down', 13), 'iconbtn', s.id + ':1', `aria-label="Move ${reg.label} down"`) : '<i></i>'}</span></li>`; }).join('')}</ol>
+    <button type="button" class="st-addbtn" data-act="st-add-menu" aria-haspopup="menu">${icon('plus', 15)} Add section</button>
+    <button type="button" class="st-ai" data-act="st-import">${icon('wand', 16)}<span><b>Import bullets</b><small>From your own AI assistant</small></span></button>
+    <p class="fine">Click any text on the page to edit it. Drag sections here, or use the arrows. Hover a section on the page for move, duplicate and delete, and the + between sections to add one.</p>`;
 }
-function parseLines(text, fmt) {
-  const rows = text.split('\n').map(x => x.trim()).filter(Boolean);
-  if (fmt === 'plain') return rows;
-  const parts = r => r.split('|').map(x => x.trim());
-  if (fmt === 'tb') return rows.map(r => { const [t, b = ''] = parts(r); return {t, b}; });
-  if (fmt === 'qnr') return rows.map(r => { const [quote, name = '', role = ''] = parts(r); return {quote, name, role}; });
-  if (fmt === 'qa') return rows.map(r => { const [q, a = ''] = parts(r); return {q, a}; });
+function designPanel(pg) {
+  const doc = pg.draft, th = doc.theme, L = layoutOf(doc);
+  const seg = (act, k, opts, cur) => `<div class="seg seg-txt">${opts.map(([v, l]) => `<button type="button" data-act="${act}" data-k="${k}" data-v="${v}" aria-pressed="${cur === v}">${l}</button>`).join('')}</div>`;
+  return `<div class="st-grp"><b>Content width</b><div class="st-widths">${Object.entries(LAYOUT.width).map(([k, [l, px]]) => `<button type="button" data-act="st-lay" data-k="width" data-v="${k}" aria-pressed="${L.width === k}"><i class="wd wd-${k}" aria-hidden="true"><span></span></i><span>${l}<small>${px}px</small></span></button>`).join('')}</div>
+      <small class="muted">How wide text and images may grow. The page stays centered on any screen.</small></div>
+    <div class="st-grp"><b>Page frame</b>${seg('st-lay', 'frame', Object.entries(LAYOUT.frame).map(([k, [l]]) => [k, l]), L.frame)}
+      ${L.frame === 'boxed' ? `<div class="st-sub"><span class="muted sm">Backdrop</span><div class="swatches">${Object.entries(LAYOUT.backdrop).map(([k, [l, c]]) => `<button type="button" style="background:${c.replace('var(--brand)', th.brand)}" data-act="st-lay" data-k="backdrop" data-v="${k}" aria-pressed="${L.backdrop === k}" aria-label="${l} backdrop" title="${l}"></button>`).join('')}</div>
+        <div class="checks">${toggle('st-lay-t', L.border, 'Outline around the page', 'border')}</div></div>` : ''}</div>
+    <div class="st-grp"><b>Space between sections</b>${seg('st-lay', 'spacing', Object.entries(LAYOUT.spacing).map(([k, [l]]) => [k, l]), L.spacing)}
+      <div class="checks">${toggle('st-lay-t', L.dividers, 'Thin divider lines between sections', 'dividers')}</div></div>
+    <div class="st-grp"><b>Buttons & corners</b>${seg('st-theme', 'radius', [['round', 'Round'], ['soft', 'Soft'], ['square', 'Square']], th.radius)}</div>
+    <div class="st-grp"><b>Font pairing</b>${PAGE_FONTS.map(k => { const [l, hf, bf] = FONTS[k]; return `<button type="button" class="st-font ${th.font === k ? 'on' : ''}" data-act="st-theme" data-k="font" data-v="${k}" aria-pressed="${th.font === k}"><span style="font-family:${esc(hf)}">${l}</span><small style="font-family:${esc(bf)}">Aa · Headings and body text</small></button>`; }).join('')}</div>
+    <div class="st-grp"><b>Brand color</b><div class="swatches">${BRANDS.map(c => `<button type="button" style="background:${c}" data-act="st-theme" data-k="brand" data-v="${c}" aria-pressed="${th.brand === c}" aria-label="Brand ${c}"></button>`).join('')}<label class="swc" title="Custom color"><input type="color" value="${esc(th.brand)}" data-on="st-color" data-k="brand" aria-label="Custom brand color"></label></div></div>
+    <div class="st-grp"><b>Page background</b><div class="bgs">${BGS.map(([c, l]) => `<button type="button" data-act="st-theme" data-k="bg" data-v="${c}" aria-pressed="${th.bg === c}"><i style="background:${c}"></i>${l}</button>`).join('')}</div></div>
+    <p class="fine">System fonts only: pages load fast and nothing is fetched from font services. Each section can also have its own background, padding and shape in its Style tab.</p>`;
 }
+function mobilePanel(pg) {
+  const doc = pg.draft;
+  return `<p class="sm muted">Phones get their own layout, not a shrunken desktop.</p>
+    <div class="checks">${toggle('st-mob', doc.mobile.stickyBar, 'Sticky “Buy now” bar', 'stickyBar')}${toggle('st-mob', doc.mobile.compactHero, 'Compact hero: image below the headline', 'compactHero')}${toggle('st-mob', doc.mobile.collapseBullets, 'Collapse long bullet lists after 4', 'collapseBullets')}</div>
+    <label class="fld"><span>On phones, place checkout</span><select data-on="st-ckafter">${[['same', 'Same place as desktop'], ...doc.sections.filter(s => s.type !== 'checkout').map(s => [s.id, 'After ' + SECTIONS[s.type].label.toLowerCase() + ': ' + sectionTitle(s).slice(0, 28)])].map(([v, l]) => `<option value="${esc(v)}" ${doc.mobile.checkoutAfter === v ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></label>
+    <p class="fine">Per-section visibility is on each section’s phone icon. Testimonials become a swipeable row on phones, large text shrinks to fit, and wallet buttons come first in checkout.</p>
+    ${S.studio.device !== 'mobile' ? btn('st-dev', icon('phone', 14) + ' Switch preview to mobile', 'b-ghost b-sm', 'mobile') : ''}`;
+}
+function listingPanel(pg) {
+  const doc = pg.draft, p = product(doc.product), pst = pageState(pg);
+  return `<p class="sm muted">Your marketplace listing can reuse the <b>published</b> page content. One source, two layouts. Drafts never appear on the listing.</p>
+    <div class="checks">${toggle('st-sync', doc.listingSync, 'Use headline, bullets and testimonials on my listing')}</div>
+    <p class="sm"><b>Listing right now:</b> ${esc(listingContent(p).reason)}. ${pst === 'changes' ? 'Draft edits, including this switch, reach the listing only when you republish.' : ''}</p>
+    ${a('shop/' + p.id, icon('store', 14) + ' Open listing', 'btn b-ghost b-sm')}
+    <p class="fine">Listing = short, scannable, marketplace chrome. Hosted page = long-form, your brand, checkout in the flow. ${cap('extends')}</p>`;
+}
+
+/* ---------- inspector (generated from the section registry) ---------- */
+function rightPanel() {
+  const s = SEL();
+  if (!s) return `<div class="ins-empty">${icon('layers', 22)}<b>Nothing selected</b><p class="muted sm">Click a section on the page, or pick one from the outline.</p></div>`;
+  const reg = SECTIONS[s.type], tab = S.studio.itab === 'style' ? 'style' : 'content';
+  return `<div class="ins-h">${icon(reg.icon, 16)}<span class="grow"><b>${reg.label}</b><small>${esc(reg.desc)}</small></span>${btn('st-dup', icon('copy', 14), 'iconbtn', s.id, `title="Duplicate section" aria-label="Duplicate ${reg.label}"`)}${btn('st-del', icon('trash', 14), 'iconbtn', s.id, `title="Delete section" aria-label="Delete ${reg.label}"`)}</div>
+    <div class="ins-vis"><span class="muted sm">Show on</span>${toggle('st-vis', s.show.d, 'Desktop', s.id + ':d')}${toggle('st-vis', s.show.m, 'Mobile', s.id + ':m')}</div>
+    <div class="tabs sm ins-tabs" role="tablist">${[['content', 'Content'], ['style', 'Style']].map(([k, l]) => `<button type="button" role="tab" data-act="st-itab" data-v="${k}" aria-selected="${tab === k}">${l}</button>`).join('')}</div>
+    <div class="ins-body">${tab === 'style' ? styleFields(s) : reg.fields.map(f => insField(s, f)).join('')}</div>`;
+}
+function insField(s, f, path = f.k) {
+  const val = path ? getPath(s.data, path) : undefined;
+  const hint = f.hint ? `<small class="muted">${esc(f.hint)}</small>` : '';
+  const dk = `data-k="${esc(path)}"`;
+  switch (f.kind) {
+    case 'text': return `<label class="fld"><span>${esc(f.label)}</span><input value="${esc(val ?? '')}" data-on="st-f" ${dk} ${f.placeholder ? `placeholder="${esc(f.placeholder)}"` : ''}>${hint}</label>`;
+    case 'para': return `<label class="fld"><span>${esc(f.label)}</span><textarea rows="${f.rows || 3}" data-on="st-f" ${dk}>${esc(val ?? '')}</textarea>${hint}</label>`;
+    case 'number': return `<label class="fld"><span>${esc(f.label)}</span><input type="number" min="${f.min ?? ''}" max="${f.max ?? ''}" value="${esc(val ?? '')}" data-on="st-f" ${dk}></label>`;
+    case 'select': return `<label class="fld"><span>${esc(f.label)}</span><select data-on="st-fsel" ${dk}>${f.options.map(([v, l]) => `<option value="${esc(v)}" ${(val ?? f.options[0][0]) === v ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></label>`;
+    case 'rich': return `<div class="fld"><span>${esc(f.label)} ${isRich(val) ? '<em class="ins-tag">Formatted</em>' : ''}</span><button type="button" class="ins-rich" data-act="st-focus" data-v="${esc(s.id + ':' + path)}"><span class="ins-rich-prev">${esc(rtPlain(val).slice(0, 240)) || '<i>Empty</i>'}</span><small>${icon('edit', 12)} Edit and format on the page</small></button></div>`;
+    case 'list': {
+      const items = val || [];
+      return `<div class="fld ins-list"><span>${esc(f.label)} <small class="muted">${items.length}</small></span><ol class="ins-items">${items.map((it, i) => `<li><div class="ins-item-h"><b>${esc(f.item)} ${i + 1}</b><span class="grow"></span>${i ? btn('st-item', icon('up', 12), 'iconbtn', `${path}:${i}:up`, `aria-label="Move ${esc(f.item)} ${i + 1} up"`) : ''}${i < items.length - 1 ? btn('st-item', icon('down', 12), 'iconbtn', `${path}:${i}:down`, `aria-label="Move ${esc(f.item)} ${i + 1} down"`) : ''}${btn('st-item', icon('trash', 12), 'iconbtn', `${path}:${i}:del`, `aria-label="Remove ${esc(f.item)} ${i + 1}"`)}</div>
+        ${f.sub ? f.sub.map(sf => insField(s, sf, `${path}.${i}.${sf.k}`)).join('') : `<input value="${esc(it)}" data-on="st-f" data-k="${esc(path + '.' + i)}" aria-label="${esc(f.item)} ${i + 1}">`}</li>`).join('')}</ol>
+        ${items.length < (f.max || 99) ? `<button type="button" class="btn b-ghost b-sm" data-act="st-item-add" data-v="${esc(path)}">${icon('plus', 14)} Add ${esc(f.item.toLowerCase())}</button>` : ''}</div>`;
+    }
+    case 'import': return `<button type="button" class="st-ai" data-act="st-import">${icon('wand', 16)}<span><b>Write bullets with your own AI assistant</b><small>Get the skill, generate, paste back here</small></span></button>`;
+    case 'upload': return `<button type="button" class="btn b-ghost b-sm" data-act="st-upload">${icon('upload', 14)} Replace image</button>`;
+    case 'note': return `<p class="fine">${esc(f.text)}</p>`;
+    case 'product': { const p = product(PAGE().product); return `<label class="fld"><span>Product</span><select disabled><option>${esc(p.name)} · $${p.price} one-time${p.plan ? ' · $' + p.plan + '/mo' : ''} (connected)</option></select></label>`; }
+    case 'bump': return `<div class="checks">${toggle('st-bump', s.data.bump, 'Show the Studio Pack order bump (unticked)')}</div><p class="fine">${icon('lock', 12)} The bump is always unticked with its price shown. ${a('seller/recovery', 'Bump & recovery settings')}</p><p class="fine">The checkout is shown for layout only in the Studio. Try it in Preview draft.</p>`;
+  }
+  return '';
+}
+function styleFields(s) {
+  const sty = styleOf(s), noDark = s.type === 'checkout';
+  const seg = (k, opts) => `<div class="seg seg-txt">${opts.map(([v, l]) => `<button type="button" data-act="st-sty" data-k="${k}" data-v="${v}" aria-pressed="${sty[k] === v}">${l}</button>`).join('')}</div>`;
+  const bgs = [['', 'Page', 'var(--pg-swatch)'], ...Object.entries(SEC_BG).filter(([, v]) => !(noDark && v[2] === 'dark')).map(([k, [l, c]]) => [k, l, c.replace('var(--brand)', 'var(--pbrand)').replace('var(--tint-base)', '#ffffff')])];
+  return `<div class="st-grp"><b>Background</b><div class="sec-bgs">${bgs.map(([k, l, c]) => `<button type="button" data-act="st-sty" data-k="bg" data-v="${k}" aria-pressed="${sty.bg === k}" title="${l}"><i style="background:${c}"></i><span>${l}</span></button>`).join('')}</div></div>
+    <div class="st-grp"><b>Shape</b>${seg('box', [['flat', 'Full-width band'], ['card', 'Card']])}<small class="muted">A card sits inside the content width with rounded corners.</small></div>
+    <div class="checks">${toggle('st-sty-t', sty.border, 'Outline', 'border')}</div>
+    <div class="st-grp"><b>Padding</b>${seg('pad', Object.entries(SEC_PAD))}</div>
+    ${['checkout', 'video', 'image'].includes(s.type) ? '' : `<div class="st-grp"><b>Text alignment</b>${seg('align', [['', 'Default'], ['left', 'Left'], ['center', 'Center']])}</div>`}
+    <p class="fine">Applies to this section only. Width, spacing and fonts for the whole page are in Design.</p>`;
+}
+
+/* ---------- partial refresh (keeps scroll, focus and selection) ---------- */
 function refreshCanvas() {
-  const sc = $('.st-scroll'); if (!sc) return;
-  const y = sc.scrollTop; sc.innerHTML = renderPage(PAGE(), {edit: true, device: S.studio.device === 'mobile' ? 'm' : 'd'}); sc.scrollTop = y;
-  const tl = $('.st-title small'), pb = $('[data-act=st-publish]'); if (tl) tl.innerHTML = titleSmall(curPage()); if (pb) pb.innerHTML = pubLabel(pageState(curPage()));
-  const li = $(`.st-li[data-sid="${S.studio.sel}"] small`); const s = PAGE().sections.find(x => x.id === S.studio.sel); if (li && s) li.textContent = sectionTitle(s);
+  const vp = $('.st-vp'), sc = $('.st-scroll'); if (!vp) return;
+  const y = sc.scrollTop; vp.innerHTML = renderPage(PAGE(), {edit: true, device: stDev()}); fitZoom(); sc.scrollTop = y;
+  rteToolbar(); restoreFocus();
 }
-const SEL = () => PAGE().sections.find(s => s.id === S.studio.sel);
-ON.input['st-f'] = el => { const s = SEL(); if (!s) return; s.data[el.dataset.k] = el.type === 'number' ? Number(el.value) : el.value; save(); refreshCanvas(); };
-ON.input['st-lines'] = el => { const s = SEL(); if (!s) return; s.data[el.dataset.k] = parseLines(el.value, el.dataset.fmt); save(); refreshCanvas(); };
-ON.change['st-fsel'] = el => { const s = SEL(); s.data[el.dataset.k] = el.value; save(); render(); };
-ON.input['st-color'] = el => { PAGE().theme[el.dataset.k] = el.value; save(); refreshCanvas(); };
+function refreshPanels({left = true, right = true} = {}) {
+  const swap = (q, html) => { const el = $(q); if (!el) return; const y = el.scrollTop; el.innerHTML = html; el.scrollTop = y; };
+  if (left) swap('.st-left', leftPanel(curPage()));
+  if (right) swap('.st-right', rightPanel());
+  syncChrome();
+}
+const studioRefresh = (o = {}) => { refreshCanvas(); refreshPanels(o); };
+function syncChrome() {
+  const pg = curPage(), tl = $('.st-title small'), pb = $('[data-act=st-publish]'), chip = $('.st-prod'), root = $('.studio');
+  if (tl) tl.innerHTML = titleSmall(pg);
+  if (pb) pb.innerHTML = pubLabel(pageState(pg));
+  if (chip) chip.outerHTML = prodChip(pg.draft);
+  root?.style.setProperty('--pbrand', pg.draft.theme.brand);
+  for (const s of pg.draft.sections) { const sm = $(`.st-li[data-sid="${s.id}"] .st-li-b small`); if (sm && sm.textContent !== sectionTitle(s)) sm.textContent = sectionTitle(s); }
+}
+// soft selection: canvas and outline classes + inspector, without re-rendering the canvas (keeps the text cursor)
+function selectSection(id, {scroll = false} = {}) {
+  S.studio.sel = id; save();
+  $$('.st-vp .sp-s.sel').forEach(x => x.classList.remove('sel'));
+  $$(`.st-vp .sp-s[data-sid="${id}"]`).forEach(x => x.classList.add('sel'));
+  $$('.st-li').forEach(li => li.classList.toggle('on', li.dataset.sid === id));
+  refreshPanels({left: false});
+  if (scroll) scrollToSel();
+}
+// a checkout moved on phones is on the canvas twice: work with the copy this preview shows
+function canvasSection(id) { const all = $$(`.st-vp .sp-s[data-sid="${id}"]`); return all.find(x => x.getClientRects().length) || all[0]; }
+function scrollToSel() {
+  requestAnimationFrame(() => {
+    const sc = $('.st-scroll'), el = canvasSection(S.studio.sel); if (!sc || !el) return;
+    const top = el.getBoundingClientRect().top - sc.getBoundingClientRect().top + sc.scrollTop - 24;
+    sc.scrollTo({top: Math.max(0, top), behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth'});
+  });
+}
+function focusField(sid, k, at = 'end') { S.studio.focus = {sid, k, at}; restoreFocus(); }
+function restoreFocus() {
+  const f = S.studio.focus; if (!f) return;
+  const el = $(`.st-vp [data-ed="${f.sid}"][data-k="${f.k}"]`); if (!el) return;
+  S.studio.focus = null;
+  el.focus({preventScroll: true});
+  const r = document.createRange(); r.selectNodeContents(el); if (!noteOnly(el.textContent)) r.collapse(f.at !== 'end');
+  const sel = getSelection(); sel.removeAllRanges(); sel.addRange(r);
+  const sc = $('.st-scroll'), br = el.getBoundingClientRect(), sr = sc?.getBoundingClientRect();
+  if (sc && (br.top < sr.top + 20 || br.bottom > sr.bottom - 20)) sc.scrollTop += br.top - sr.top - sr.height / 3;
+}
+// Fit the 1280px desktop viewport into the canvas (or show it at 100% with horizontal scroll). The page is laid out at its
+// real width and only the picture is scaled, so line breaks and heights are exactly those of the published page.
+let stRO = null;
+function fitZoom() {
+  const stage = $('.st-stage'), vp = $('.st-vp'), box = $('.st-fit'); if (!stage || !vp) return;
+  const root = $('.studio'); root.style.setProperty('--sttop', Math.round(root.getBoundingClientRect().top + scrollY) + 'px');   // the app header wraps on narrow windows
+  const w = VIEWPORT[stDev()], avail = stage.clientWidth - 28 - (stDev() === 'm' ? 12 : 2) - 12;
+  const fit = Math.max(0.2, Math.min(1, Math.floor(avail / w * 100) / 100));
+  const z = stDev() === 'd' && S.studio.zoom === '100' ? 1 : fit;
+  vp.dataset.z = z; vp.style.setProperty('--zi', (1 / z).toFixed(4)); vp.style.transform = z === 1 ? '' : `scale(${z})`;
+  box.style.width = w * z + 'px'; box.style.height = z === 1 ? '' : Math.ceil(vp.offsetHeight * z) + 'px';
+  const zl = $('.st-zl'); if (zl) { zl.textContent = Math.round(fit * 100) + '%'; zl.closest('.st-zoom').hidden = fit === 1; }   // nothing to choose when the page already fits
+}
+function studioAfter() {
+  stRO?.disconnect();
+  if ('ResizeObserver' in window && $('.st-stage')) { stRO = new ResizeObserver(fitZoom); stRO.observe($('.st-stage')); stRO.observe($('.st-vp')); }
+  fitZoom(); rteToolbar(); restoreFocus();
+}
+// full render that keeps the panels' and canvas' scroll positions
+function rerender() {
+  const keep = ['.st-scroll', '.st-left', '.st-right'].map(q => [q, $(q)?.scrollTop || 0]);
+  render();
+  keep.forEach(([q, y]) => { const el = $(q); if (el) el.scrollTop = y; });
+}
+
+/* ---------- edits ---------- */
+// clicking an unwritten [Write …] note selects all of it, so typing replaces it
+document.addEventListener('click', e => {
+  const t = e.target.closest?.('.st-vp [data-ed], .st-right input, .st-right textarea'); if (!t) return;
+  if (t.matches('input,textarea')) { if (noteOnly(t.value) && t.selectionStart === t.selectionEnd) t.select(); return; }
+  const box = t.dataset.rich != null ? e.target.closest('p,li,h2,h3,h4') || t : t, sel = getSelection();
+  if (document.activeElement === t && sel.isCollapsed && noteOnly(box.textContent)) sel.selectAllChildren(box);
+});
+// inspector fields
+ON.input['st-f'] = el => {
+  const s = SEL(); if (!s) return;
+  const k = el.dataset.k, v = el.type === 'number' ? Number(el.value) : el.value;
+  setPath(s.data, k, v); save();
+  const live = $$(`.st-vp [data-ed="${s.id}"][data-k="${k}"]`);
+  if (live.length && typeof v === 'string') live.forEach(x => { x.textContent = v; });
+  else refreshCanvas();
+  syncChrome();
+};
+ON.change['st-fsel'] = el => { const s = SEL(); if (!s) return; setPath(s.data, el.dataset.k, el.value); save(); refreshCanvas(); syncChrome(); };
+// direct editing on the page: plain fields store text, rich fields store the structured model (via RTE.commit)
+ON.input['st-ed'] = el => {
+  if (el.dataset.rich != null) { rteInput(el); return; }
+  const s = secById(el.dataset.ed); if (!s) return;
+  const v = el.textContent.replace(/\s*\n\s*/g, ' ');
+  setPath(s.data, el.dataset.k, v); save();
+  $$(`.st-vp [data-ed="${s.id}"][data-k="${el.dataset.k}"]`).forEach(x => { if (x !== el) x.textContent = v; });   // mobile copies of a field
+  if (S.studio.sel === s.id) { const f = $(`.st-right [data-on=st-f][data-k="${el.dataset.k}"]`); if (f && f !== document.activeElement) f.value = v; }
+  syncChrome();
+};
+RTE.commit = (el, doc) => {
+  const s = secById(el.dataset.ed); if (!s) return;
+  setPath(s.data, el.dataset.k, rtCompact(doc)); save();
+  if (S.studio.sel === s.id) { const pv = $(`.st-right [data-act=st-focus][data-v="${s.id}:${el.dataset.k}"] .ins-rich-prev`); if (pv) pv.textContent = rtPlain(doc).slice(0, 240); }
+  syncChrome();
+};
+ON.input['st-color'] = el => { PAGE().theme[el.dataset.k] = el.value; save(); refreshCanvas(); syncChrome(); };
 ON.change['st-page'] = el => { S.studio.pageId = el.value; S.studio.sel = null; save(); render(); };
-ON.change['st-ckafter'] = el => { PAGE().mobile.checkoutAfter = el.value; save(); render(); };
-function scrollToSel() { requestAnimationFrame(() => { const el = $(`.st-scroll .sp-s.sel`); el?.scrollIntoView({block: 'center', behavior: 'smooth'}); }); }
+ON.change['st-ckafter'] = el => { PAGE().mobile.checkoutAfter = el.value; save(); studioRefresh(); };
+
+// Enter in a bullet adds the next bullet; Backspace in an empty bullet removes it
+ACT['st-ed-enter'] = el => {
+  const s = secById(el.dataset.ed), m = el.dataset.k.match(/^items\.(\d+)$/);
+  if (s?.type === 'bullets' && m) { const i = +m[1]; s.data.items.splice(i + 1, 0, ''); save(); S.studio.focus = {sid: s.id, k: 'items.' + (i + 1)}; studioRefresh({left: false}); return; }
+  el.blur();
+};
+document.addEventListener('keydown', e => {
+  if (e.key !== 'Backspace') return;
+  const el = e.target.closest?.('.st-vp [data-ed][contenteditable]:not([data-rich])'); if (!el || el.textContent !== '') return;
+  const s = secById(el.dataset.ed), m = el.dataset.k.match(/^items\.(\d+)$/);
+  if (s?.type !== 'bullets' || !m) return;
+  e.preventDefault();
+  const i = +m[1]; s.data.items.splice(i, 1); save();
+  S.studio.focus = s.data.items.length ? {sid: s.id, k: 'items.' + Math.max(0, i - 1)} : null;
+  studioRefresh({left: false});
+});
+
+function addMenu(doc) {
+  const ok = allowedSections(doc);
+  return `<div class="pop-add">${SECTION_GROUPS.map(g => { const ks = ok.filter(k => SECTIONS[k].group === g); return ks.length ? `<div class="pop-grp" role="group" aria-label="${g}"><b class="pop-gh">${g}</b>${ks.map(k => popItem('st-add', k, `${icon(SECTIONS[k].icon, 16)}<span><b>${SECTIONS[k].label}</b><small>${esc(SECTIONS[k].desc)}</small></span>`, '', 'pop-sec')).join('')}</div>` : ''; }).join('')}</div>`;
+}
+function insertSection(type, at) {
+  const doc = PAGE(), s = {id: nid(), type, show: {d: true, m: true}, data: clone(secDefault(type, product(doc.product)))};
+  doc.sections.splice(at == null || at < 0 ? doc.sections.length : Math.min(at, doc.sections.length), 0, s);
+  S.studio.sel = s.id; S.studio.itab = 'content'; save(); studioRefresh(); scrollToSel();
+  return s;
+}
 Object.assign(ACT, {
-  'st-pick': el => { if (S.studio.sel === el.dataset.v && el.closest('.st-scroll')) return; S.studio.sel = el.dataset.v; S.studio.panel = 'content'; save(); render(); if (!el.closest('.st-scroll')) scrollToSel(); },
-  'st-panel': el => { S.studio.panel = el.dataset.v; save(); render(); },
-  'st-dev': el => { S.studio.device = el.dataset.v; save(); render(); },
-  'st-theme': el => { PAGE().theme[el.dataset.k] = el.dataset.v; save(); render(); },
-  'st-mob': el => { const m = PAGE().mobile; m[el.dataset.v] = !m[el.dataset.v]; save(); render(); },
-  'st-sync': () => { PAGE().listingSync = !PAGE().listingSync; save(); render(); },
-  'st-bump': () => { const s = SEL(); s.data.bump = !s.data.bump; save(); render(); },
-  'st-vis': el => { const [id, k] = el.dataset.v.split(':'); const s = PAGE().sections.find(x => x.id === id); s.show[k] = !s.show[k]; save(); render(); },
-  'st-move': el => { const [id, dir] = el.dataset.v.split(':'); moveSection(id, +dir); },
-  'st-add': el => {
-    const doc = PAGE(), type = el.dataset.v, s = {id: nid(), type, show: {d: true, m: true}, data: JSON.parse(JSON.stringify(secDefault(type)))};
-    const at = doc.sections.findIndex(x => x.id === S.studio.sel);
-    doc.sections.splice(at < 0 ? doc.sections.length : at + 1, 0, s);
-    S.studio.sel = s.id; save(); render(); scrollToSel(); toast(SECTION_TYPES[type][0] + ' added');
+  'st-pick': el => {
+    const inCanvas = !!el.closest('.st-vp');
+    if (S.studio.sel === el.dataset.v) { if (!inCanvas) scrollToSel(); return; }
+    selectSection(el.dataset.v, {scroll: !inCanvas});
   },
+  'st-panel': el => { S.studio.panel = el.dataset.v; save(); refreshPanels({right: false}); },
+  'st-itab': el => { S.studio.itab = el.dataset.v; save(); refreshPanels({left: false}); },
+  'st-dev': el => { S.studio.device = el.dataset.v; save(); render(); },
+  'st-zoom': el => { S.studio.zoom = el.dataset.v; save(); $$('[data-act=st-zoom]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.v === el.dataset.v))); fitZoom(); },
+  'st-theme': el => { PAGE().theme[el.dataset.k] = el.dataset.v; save(); studioRefresh({right: false}); },
+  'st-lay': el => { setOpt(PAGE(), 'layout', el.dataset.k, el.dataset.v, LAYOUT_DEFAULT); save(); studioRefresh({right: false}); },
+  'st-lay-t': el => { const doc = PAGE(), k = el.dataset.v; setOpt(doc, 'layout', k, !layoutOf(doc)[k], LAYOUT_DEFAULT); save(); studioRefresh({right: false}); },
+  'st-sty': el => { const s = SEL(); if (!s) return; setOpt(s, 'style', el.dataset.k, el.dataset.v, STYLE_DEFAULT); save(); studioRefresh({left: false}); },
+  'st-sty-t': el => { const s = SEL(); if (!s) return; const k = el.dataset.v; setOpt(s, 'style', k, !styleOf(s)[k], STYLE_DEFAULT); save(); studioRefresh({left: false}); },
+  'st-mob': el => { const m = PAGE().mobile; m[el.dataset.v] = !m[el.dataset.v]; save(); studioRefresh(); },
+  'st-sync': () => { PAGE().listingSync = !PAGE().listingSync; save(); refreshPanels({right: false}); },
+  'st-bump': () => { const s = SEL(); s.data.bump = !s.data.bump; save(); studioRefresh({left: false}); },
+  'st-vis': el => { const [id, k] = el.dataset.v.split(':'); const s = secById(id); s.show[k] = !s.show[k]; save(); studioRefresh(); },
+  'st-move': el => { const [id, dir] = el.dataset.v.split(':'); moveSection(id, +dir); },
+  'st-add-menu': el => { const doc = PAGE(), i = doc.sections.findIndex(x => x.id === S.studio.sel); S.studio.addAt = i < 0 ? doc.sections.length : i + 1; rtePop(el, addMenu(doc), 'pop-addmenu'); },
+  'st-ins': el => { S.studio.addAt = +el.dataset.v; rtePop(el, addMenu(PAGE()), 'pop-addmenu'); },
+  'st-add': el => { closePop(); const type = el.dataset.v; if (!allowedSections(PAGE()).includes(type)) { toast('A page has one checkout'); return; } insertSection(type, S.studio.addAt); S.studio.addAt = null; toast(SECTIONS[type].label + ' added'); },
   'st-insert-ck': () => {
     // one click: place checkout before the guarantee/FAQ if present, else at the end
-    const doc = PAGE(), s = {id: 'checkout', type: 'checkout', show: {d: true, m: true}, data: secDefault('checkout')};
-    const at = doc.sections.findIndex(x => x.type === 'guarantee' || x.type === 'faq');
-    doc.sections.splice(at < 0 ? doc.sections.length : at, 0, s);
-    S.studio.sel = s.id; save(); render(); scrollToSel(); toast('Checkout for ' + product(doc.product).name + ' inserted');
+    const doc = PAGE(), at = doc.sections.findIndex(x => x.type === 'guarantee' || x.type === 'faq');
+    insertSection('checkout', at); toast('Checkout for ' + product(doc.product).name + ' inserted');
   },
-  'st-dup': el => { const doc = PAGE(), i = doc.sections.findIndex(x => x.id === el.dataset.v), src = doc.sections[i]; if (src.type === 'checkout') { toast('A page has one checkout. Use the mobile setting to place it differently on phones.'); return; } const c = JSON.parse(JSON.stringify(src)); c.id = nid(); doc.sections.splice(i + 1, 0, c); S.studio.sel = c.id; save(); render(); },
-  'st-del': el => { const doc = PAGE(), i = doc.sections.findIndex(x => x.id === el.dataset.v); const [gone] = doc.sections.splice(i, 1); if (doc.mobile.checkoutAfter === gone.id) doc.mobile.checkoutAfter = 'same'; S.studio.sel = doc.sections[Math.max(0, i - 1)]?.id; S.lastDeleted = {s: gone, i}; save(); render(); toastUndo(SECTION_TYPES[gone.type][0] + ' deleted'); },
-  'st-undo-del': () => { if (!S.lastDeleted) return; PAGE().sections.splice(S.lastDeleted.i, 0, S.lastDeleted.s); S.studio.sel = S.lastDeleted.s.id; S.lastDeleted = null; save(); render(); },
+  'st-dup': el => {
+    const doc = PAGE(), i = doc.sections.findIndex(x => x.id === el.dataset.v), src = doc.sections[i];
+    if (SECTIONS[src.type].max && doc.sections.filter(x => x.type === src.type).length >= SECTIONS[src.type].max) { toast('A page has one checkout. Use the mobile setting to place it differently on phones.'); return; }
+    const c = clone(src); c.id = nid(); doc.sections.splice(i + 1, 0, c); S.studio.sel = c.id; save(); studioRefresh(); scrollToSel(); toast(SECTIONS[src.type].label + ' duplicated');
+  },
+  'st-del': el => {
+    const doc = PAGE(), i = doc.sections.findIndex(x => x.id === el.dataset.v); if (i < 0) return;
+    const [gone] = doc.sections.splice(i, 1); if (doc.mobile.checkoutAfter === gone.id) doc.mobile.checkoutAfter = 'same';
+    S.studio.sel = doc.sections[Math.max(0, i - 1)]?.id; S.lastDeleted = {s: gone, i, page: curPage().id}; save(); studioRefresh(); toastUndo(SECTIONS[gone.type].label + ' deleted');
+  },
+  'st-undo-del': () => { const L = S.lastDeleted; if (!L || L.page !== curPage().id) return; PAGE().sections.splice(L.i, 0, L.s); S.studio.sel = L.s.id; S.lastDeleted = null; save(); studioRefresh(); scrollToSel(); },
+  'st-item': el => {
+    const s = SEL(), [k, i, op] = el.dataset.v.split(':'), arr = getPath(s.data, k), n = +i;
+    if (op === 'del') arr.splice(n, 1);
+    else { const j = n + (op === 'up' ? -1 : 1); if (j < 0 || j >= arr.length) return; [arr[n], arr[j]] = [arr[j], arr[n]]; }
+    save(); studioRefresh({left: false});
+  },
+  'st-item-add': el => {
+    const s = SEL(), k = el.dataset.v, f = SECTIONS[s.type].fields.find(x => x.k === k), arr = getPath(s.data, k);
+    arr.push(clone(f.add())); save(); studioRefresh({left: false});
+    requestAnimationFrame(() => { const last = $$('.st-right .ins-items > li').pop(); last?.querySelector('input,textarea')?.focus(); last?.querySelector('input,textarea')?.select?.(); });
+  },
+  'st-focus': el => {
+    const [sid, k] = el.dataset.v.split(':');
+    const ed = $(`.st-vp [data-ed="${sid}"][data-k="${k}"]`);
+    if (!ed) { toast('This text is hidden in the current preview'); return; }
+    focusField(sid, k);
+  },
   'st-upload': () => toast('Image upload would open here · prototype uses built-in art only'),
   'st-publish': () => {
     const pg = curPage(), p = product(pg.draft.product), r = publishPage(pg);
@@ -290,9 +400,9 @@ Object.assign(ACT, {
       return;
     }
     if (r.unchanged) { toast('No changes to publish · live page is revision ' + r.number); return; }
-    save(); render();
+    save(); rerender();
     openModal('Page published', `<div class="pub-ok"><div class="acc-ic ok">${icon('globe', 26)}</div><p>Revision <b>${r.number}</b> is live at <b>kite.distrobooth.example/${esc(pg.draft.slug)}</b> <span class="muted">(simulated)</span>.</p>
-      <ul class="ticks">${['Checkout connected to ' + p.name, 'Order bump shown unticked with its price', 'Buttons reach the checkout visible on each screen size', pg.draft.listingSync ? 'Marketplace listing now uses this revision' : 'Marketplace listing keeps its default content', 'Earlier revisions are kept in History'].map(t => `<li>${icon('check', 14)}${t}</li>`).join('')}</ul></div>`,
+      <ul class="ticks">${['Checkout connected to ' + p.name, 'Order bump shown unticked with its price', 'Buttons and checkout links reach the checkout visible on each screen size', pg.draft.listingSync ? 'Marketplace listing now uses this revision' : 'Marketplace listing keeps its default content', 'Earlier revisions are kept in History'].map(t => `<li>${icon('check', 14)}${t}</li>`).join('')}</ul></div>`,
     {foot: btn('close-modal', 'Keep editing', 'b-ghost') + a('page/' + pg.draft.slug, 'Open published page ' + icon('right', 14), 'btn b-primary')});
   },
   'st-history': () => {
@@ -308,23 +418,38 @@ Object.assign(ACT, {
   'st-restore-ok': el => { const pg = curPage(), n = +el.dataset.v; if (restoreRevision(pg, n)) { S.studio.sel = null; save(); closeModal(); render(); toast('Revision ' + n + ' restored as a draft · not live yet'); } },
   'st-new-page': () => {
     const free = DEMO.CATALOG.filter(p => !pageForProductId(p.id));
-    openModal('New sales page', free.length ? `<label class="fld"><span>Product</span><select id="np-prod">${free.map(p => `<option value="${p.id}">${esc(p.name)} · $${p.price}</option>`).join('')}</select></label><p class="fine">Starts as a draft with a hero, bullets, checkout and guarantee. Nothing is public until you publish.</p>` : '<p class="muted">Every product already has a sales page.</p>',
-      {foot: btn('close-modal', 'Cancel', 'b-ghost') + (free.length ? btn('st-new-ok', 'Create draft', 'b-primary') : '')});
+    if (!TEMPLATES[S.studio.npTpl]) S.studio.npTpl = 'classic';
+    openModal('New sales page', free.length ? `<label class="fld"><span>Product</span><select id="np-prod" data-on="np-prod">${free.map(p => `<option value="${p.id}">${esc(p.name)} · $${p.price}</option>`).join('')}</select></label>
+      <div class="np-h"><b>Start from</b><small class="muted">Every template is a starting point. Your page is its own copy: change anything.</small></div>
+      <div class="np-tpls" role="radiogroup" aria-label="Starting layout">${tplCards(free[0])}</div>
+      <p class="fine">Starts as a draft. Nothing is public until you publish. Notes in [brackets] mark what only you can write, like your story and real customer quotes.</p>` : '<p class="muted">Every product already has a sales page.</p>',
+    {foot: btn('close-modal', 'Cancel', 'b-ghost') + (free.length ? btn('st-new-ok', 'Create draft', 'b-primary') : ''), cls: 'wide np-modal'});
   },
-  'st-new-ok': () => { const v = $('#np-prod')?.value; if (!v) return; const pg = createPage(v); S.studio.pageId = pg.id; S.studio.sel = null; save(); closeModal(); render(); toast('Draft page created'); },
+  'np-tpl': el => { S.studio.npTpl = el.dataset.v; save(); $$('.np-tpl').forEach(b => b.setAttribute('aria-checked', String(b.dataset.v === el.dataset.v))); },
+  'st-new-ok': () => {
+    const v = $('#np-prod')?.value; if (!v) return;
+    const pg = createPage(v, S.studio.npTpl || 'classic');
+    S.studio.pageId = pg.id; S.studio.sel = null; S.studio.panel = 'content'; save(); closeModal(); render(); toast('Draft page created from “' + TEMPLATES[pg.template.id].name + '”');
+  },
   'st-import': () => importModal(),
 });
+function tplCards(p) {
+  return TEMPLATE_ORDER.map(k => { const t = TEMPLATES[k]; return `<button type="button" class="np-tpl" role="radio" aria-checked="${S.studio.npTpl === k}" data-act="np-tpl" data-v="${k}">
+    <span class="np-thumb" aria-hidden="true"><span class="np-thumb-in" inert>${renderPage(t.build(p), {thumb: true})}</span></span>
+    <b>${esc(t.name)}</b><small>${esc(t.desc)}</small></button>`; }).join('');
+}
+ON.change['np-prod'] = el => { const box = $('.np-tpls'); if (box) box.innerHTML = tplCards(product(el.value)); };
 function moveSection(id, dir) {
   const doc = PAGE(), i = doc.sections.findIndex(s => s.id === id), j = i + dir;
   if (j < 0 || j >= doc.sections.length) return;
   [doc.sections[i], doc.sections[j]] = [doc.sections[j], doc.sections[i]];
-  S.studio.sel = id; save(); render(); scrollToSel();
+  S.studio.sel = id; save(); studioRefresh(); scrollToSel();
 }
 function toastUndo(msg) {
   const t = $('#toast'); t.innerHTML = `${esc(msg)} <button type="button" class="tlink" data-act="st-undo-del">Undo</button>`; t.classList.add('show');
   clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove('show'), 5000);
 }
-// drag and drop reorder
+// drag and drop reorder (outline)
 let dragId = null;
 document.addEventListener('dragstart', e => { const li = e.target.closest?.('.st-li'); if (!li) return; dragId = li.dataset.sid; e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', dragId); li.classList.add('dragging'); });
 document.addEventListener('dragend', e => { e.target.closest?.('.st-li')?.classList.remove('dragging'); $$('.st-li.over').forEach(x => x.classList.remove('over')); });
@@ -333,14 +458,14 @@ document.addEventListener('drop', e => {
   const li = e.target.closest?.('.st-li'); if (!li || !dragId) return; e.preventDefault();
   const doc = PAGE(), from = doc.sections.findIndex(s => s.id === dragId), to = doc.sections.findIndex(s => s.id === li.dataset.sid);
   if (from < 0 || to < 0 || from === to) return;
-  const [s] = doc.sections.splice(from, 1); doc.sections.splice(to, 0, s); S.studio.sel = s.id; dragId = null; save(); render();
+  const [s] = doc.sections.splice(from, 1); doc.sections.splice(to, 0, s); S.studio.sel = s.id; dragId = null; save(); studioRefresh(); scrollToSel();
 });
 
 /* =========================== BULLET SKILL IMPORT =========================== */
 const IMPORT_FORMAT = '{"distrobooth": "bullets/v1", "bullets": ["First bullet", "Second bullet"]}';
 function productBrief() {
   const doc = PAGE(), g = t => doc.sections.find(s => s.type === t)?.data;
-  return [`Product: Cutroom by Kite Studio`, `Price: $39 one-time, or $15/month`, `Who it is for: ${g('hero')?.eyebrow || ''}`, `Main promise: ${g('hero')?.headline || ''}`, `What it does: ${g('hero')?.sub || ''}`,
+  return [`Product: Cutroom by Kite Studio`, `Price: $39 one-time, or $15/month`, `Who it is for: ${g('hero')?.eyebrow || ''}`, `Main promise: ${g('hero')?.headline || ''}`, `What it does: ${rtPlain(g('hero')?.sub || '')}`,
     `Current bullets:\n${(g('bullets')?.items || []).map(b => '- ' + b).join('\n')}`, `Guarantee: ${g('guarantee')?.heading || 'none'}`].join('\n');
 }
 function parseBullets(text) {

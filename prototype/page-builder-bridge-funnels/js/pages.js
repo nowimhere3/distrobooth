@@ -56,13 +56,15 @@ function pageState(pg) {
 }
 const PAGE_STATE_LABEL = {draft: 'Draft', published: 'Published', changes: 'Unpublished changes'};
 
-function createPage(pid) {
-  const g = PGS(), p = product(pid);
+// A new page is built fresh from a starter template (sections.js): its own document, its own section ids, no link back.
+// The record keeps only which template version it started from, for support and future migrations.
+function createPage(pid, tpl = 'starter') {
+  const g = PGS(), p = product(pid), tid = TEMPLATES[tpl] ? tpl : 'starter', t = TEMPLATES[tid];
   let slug = pid, n = 2;
   while (g.order.some(id => g.byId[id].draft.slug === slug)) slug = pid + '-' + n++;
-  const id = 'pg_' + slug.replace(/[^a-z0-9]+/gi, '_'), doc = pageForProduct(p);
+  const id = 'pg_' + slug.replace(/[^a-z0-9]+/gi, '_'), doc = t.build(p);
   doc.slug = slug;
-  g.byId[id] = {id, type: 'sales', draft: doc, revisions: [], published: null};
+  g.byId[id] = {id, type: 'sales', template: {id: tid, version: t.version}, draft: doc, revisions: [], published: null};
   g.order.push(id);
   return g.byId[id];
 }
@@ -73,10 +75,16 @@ function checkoutVisibility(doc) {
   const ck = doc.sections.find(s => s.type === 'checkout');
   return ck ? {exists: true, d: !!ck.show.d, m: !!ck.show.m} : {exists: false, d: false, m: false};
 }
-// Which devices show a button that needs a checkout (hero button, CTA section, sticky bar)?
+// Which devices show something that leads to checkout (hero button, CTA button, sticky bar, a "checkout" link in rich text)?
 function ctaNeeds(doc) {
   const need = {d: false, m: false}, why = {d: [], m: []};
-  for (const s of doc.sections) if (s.type === 'hero' || s.type === 'cta') for (const k of ['d', 'm']) if (s.show[k]) { need[k] = true; why[k].push(SECTION_TYPES[s.type][0]); }
+  for (const s of doc.sections) {
+    const label = SECTION_TYPES[s.type]?.[0] || s.type;
+    const leads = [];
+    if (s.type === 'hero' || s.type === 'cta') leads.push(label + ' button');
+    if (richFields(s.type).some(k => rtHasCheckoutLink(s.data[k]))) leads.push('checkout link in ' + label);
+    for (const k of ['d', 'm']) if (s.show[k] && leads.length) { need[k] = true; why[k].push(...leads); }
+  }
   if (doc.mobile.stickyBar) { need.m = true; why.m.push('Sticky buy bar'); }
   return {need, why};
 }
@@ -84,11 +92,13 @@ function ctaNeeds(doc) {
 function pageChecks(doc) {
   const issues = [], v = checkoutVisibility(doc), {need, why} = ctaNeeds(doc);
   if (!v.exists) {
-    if (need.d || need.m) issues.push({id: 'no-checkout', text: 'Buttons on this page lead to checkout, but the page has no checkout section.', fix: 'Insert checkout in the Sections panel, or remove the buttons.'});
+    if (need.d || need.m) issues.push({id: 'no-checkout', text: 'Buttons or links on this page lead to checkout, but the page has no checkout section.', fix: 'Insert checkout in the Sections panel, or remove those buttons and links.'});
   } else {
-    if (need.d && !v.d) issues.push({id: 'ck-hidden-d', text: `Checkout is hidden on desktop, but ${why.d.join(' and ').toLowerCase()} buttons are shown there.`, fix: 'Show the checkout section on desktop, or hide those buttons on desktop.'});
-    if (need.m && !v.m) issues.push({id: 'ck-hidden-m', text: `Checkout is hidden on mobile, but ${why.m.join(' and ').toLowerCase()} buttons are shown there.`, fix: 'Show the checkout section on mobile, or hide those buttons on mobile.'});
+    if (need.d && !v.d) issues.push({id: 'ck-hidden-d', text: `Checkout is hidden on desktop, but these lead to it there: ${why.d.join(', ').toLowerCase()}.`, fix: 'Show the checkout section on desktop, or hide those buttons and links on desktop.'});
+    if (need.m && !v.m) issues.push({id: 'ck-hidden-m', text: `Checkout is hidden on mobile, but these lead to it there: ${why.m.join(', ').toLowerCase()}.`, fix: 'Show the checkout section on mobile, or hide those buttons and links on mobile.'});
   }
+  const notes = templateNotes(doc);
+  if (notes.length) issues.push({id: 'template-notes', text: `Unwritten [bracketed] notes are still on this page: ${[...new Set(notes)].join(', ')}.`, fix: 'Click each note and type your own words, or delete those sections.'});
   return issues;
 }
 
@@ -118,6 +128,6 @@ function listingContent(p) {
   base.fullPage = pg.draft.slug;   // full-page link is public only when a published revision exists
   if (!rev.doc.listingSync) return {...base, reason: 'Listing sync is off in the published page'};
   const pick = t => rev.doc.sections.find(s => s.type === t);
-  const bl = pick('bullets')?.data.items || [], qs = pick('testimonials')?.data.items || [], h = pick('hero')?.data.headline;
+  const bl = (pick('bullets')?.data.items || []).filter(b => String(b).trim()), qs = pick('testimonials')?.data.items || [], h = pick('hero')?.data.headline;
   return {bullets: bl.length ? bl : base.bullets, quotes: qs.slice(0, 2), lead: h || p.line, fullPage: base.fullPage, source: 'page', reason: 'Using published revision ' + rev.number};
 }

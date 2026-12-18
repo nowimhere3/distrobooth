@@ -1,6 +1,6 @@
 # DistroBooth · Page Builder, Bridge Pages & Funnels (Interactive Prototype)
 
-> **Branch:** `feature/page-builder-bridge-funnels` (from approved V2 checkpoint `d29504f`). This folder is a copy of `prototype/opus-one-page-update/`, which is preserved unchanged, as is the `site/` marketplace. Everything below the next two sections is inherited V2 documentation.
+> **Branch:** `feature/page-builder-bridge-funnels` (from approved V2 checkpoint `d29504f`). This folder is a copy of `prototype/opus-one-page-update/`, which is preserved unchanged, as is the `site/` marketplace. Sections are in the order the work was done; the newest is **Universal Page Studio**. The inherited V2 documentation starts after "Commercial decisions".
 
 ## Foundation Integrity A: checkout, quote, order and receipt
 
@@ -70,6 +70,55 @@ New file: `js/versions.js` (after `pages.js`). `data.js` gained one hook so prog
 - **Tests:** 51 new checks (43 `E:` checks plus 8 smoke checks of the campaign and builder routes at two widths; 206 in total) cover creation, saving and publishing, draft isolation, new vs existing enrollments, progress/aggregate consistency, reward eligibility and redemption, and persistence after reload.
 - **Limitations:** a campaign made in the builder is published and reported but has no participant join page or buyer-journey entry point, so enrollment into it exists only through the store (`enrollBuyer(order, campaignId)`); the verification rules and share settings are stored and versioned but not enforced by the simulated activity; reward types other than the existing coupon at `unlock` are not redeemable (no new reward types, and the free-product claim flow is unchanged); editing the join mechanic or activity type of a live campaign creates a version whose members count different units (the views say so); simulated activity (`S.extra`) stores a campaign index, which is stable because campaigns are never deleted; there is no way to retire or delete a campaign in the prototype.
 
+## Universal Page Studio (this Play)
+
+The sales page Studio (`#/seller/studio`) is now a visual page builder. It still makes sales pages only, but its parts are written so later page types can reuse them. New files: `js/richtext.js` and `js/sections.js`, loaded before `js/studio.js`.
+
+**Using it**
+
+- **Click any text on the page** to edit it in place. Subheadlines, text sections, the guarantee promise and call-to-action text take formatting from the bar above the page: style (normal, heading, subheading), font, size, bold, italic, underline, colour, link, bulleted and numbered lists, alignment, clear formatting. Ctrl+B/I/U, undo and redo work.
+- **Sections** (left): drag or use the arrows to reorder; a section's toolbar moves, duplicates or deletes it (delete has Undo); the **+** under a selected section adds one exactly there.
+- **Design** (left): content width (narrow 680, standard 980, wide 1180 px), full-width or centered page with a backdrop and outline, spacing, divider lines, corners, fonts, colours.
+- **Style** (right): the selected section's background, band or rounded card, outline, padding and text alignment.
+- **Desktop / Mobile** previews are laid out at a true 1280 and 390 px and only the picture is scaled, so line breaks and heights match the published page.
+- **New page** offers four starting templates: Classic long-form, Focused launch, Product showcase, Quick start.
+
+**How it fits together**
+
+| Part | Where | Notes |
+| --- | --- | --- |
+| Section registry | `SECTIONS` in `sections.js` | One entry per section type (11): label, icon, group, `pageTypes`, inspector fields, defaults, `render()`. The add menu, inspector and renderer are generated from it. To add a type, add an entry; to offer it on another page type, extend `pageTypes`. |
+| Renderer | `renderPage(doc, {edit, device, thumb})` | The only renderer: Studio canvas, draft preview, published page and template thumbnails all use it. |
+| Rich text | `richtext.js` | Stored as `{rt: 1, blocks: [{t, list, align, runs: [...]}]}`, never HTML. |
+| Page look | `doc.layout`, `section.style` | Optional, and stored only when they differ from the defaults, so older pages are unchanged. |
+| Templates | `TEMPLATES` in `sections.js` | Each builds a fresh document with its own section ids. The page record notes only `template: {id, version}`; changing a template never changes a page. |
+
+**Safety rules**
+
+- Text is escaped and every attribute is re-validated **each time it renders**, so even hand-edited saved data cannot inject markup. The editor reads its own DOM through an allowlist; scripts, embeds, forms and images are dropped. Paste is plain text.
+- Links must be `https://`, `mailto:` or "this page's checkout" (`@checkout`, resolved on click like every other buy button). Fonts are system stacks; nothing is uploaded or downloaded.
+- Plain text that was never formatted stays a plain string, so Cutroom and older drafts are byte-for-byte what they were.
+- Templates and newly added sections use only facts from the page's own product record. Anything the seller must supply appears as a visible `[Add ...]` or `[Write ...]` note (one click selects it, typing replaces it), and **publishing is blocked until those notes are replaced or removed**. Checkout links inside text count as buy buttons in the existing checkout checks.
+
+Draft/published revisions, history, listing sync and semantic checkout targets are the Foundation Integrity B code, unchanged in behaviour.
+
+**Fixed along the way:** the published video player and FAQ items shared class names with their own section wrappers, so whole sections were painted as cards; the items are now `.sp-vid` and `.sp-qa`. Headings size to the page, not the browser window. The page footer and new sections use the page's own product and maker (they always said Kite Studio and Cutroom). The Studio fills the window again after a narrow window is widened.
+
+**Tests** (from `distrobooth-main`; each starts its own server and browser, so they can run side by side):
+
+```sh
+node prototype/page-builder-bridge-funnels/tests/studio.cjs text     # 42: formatting, persistence, safety
+node prototype/page-builder-bridge-funnels/tests/studio.cjs pages    # 55: templates, independence, sections, drafts, revisions, listing sync
+node prototype/page-builder-bridge-funnels/tests/studio.cjs layout   # 39: widths, previews, responsive pages, checkout targets
+node prototype/page-builder-bridge-funnels/tests/regression.cjs      # 206 earlier checks, file unchanged
+```
+
+`studio.cjs` with no argument runs all 136. Set `CHROME=` if Chrome or Edge is not found.
+
+**Limits:** headlines, buttons and list items (bullets, benefits, quotes, FAQ) are plain text styled by the page design. Images use built-in product art and video is a placeholder (no uploads or embeds). One sales page per product, as before. Checkout is inert inside the Studio. Undo covers text while you are editing it and the last deleted section, not every change. The Studio is usable on a phone but designed for a desktop window. Everything is stored in this browser only.
+
+**Not in this Play:** affiliate bridge pages, JV pages, funnels, timed video reveals, subscription trials, affiliate pixels, Simple/Advanced modes.
+
 ## Commercial decisions recorded for future phases (not implemented)
 
 Stated by the Head Coach; none of this is built yet.
@@ -123,7 +172,7 @@ You can also open `prototype/page-builder-bridge-funnels/index.html` directly in
 | Seller | `#/seller/campaigns` · `#/seller/campaign/:id` | Campaign cards, tier unlock histogram, participant table, nudge simulation |
 | Seller | `#/seller/builder` | 6-step campaign configurator with live mini-phone participant preview and cost heuristic |
 | Seller | `#/seller/rewards` · `#/seller/review` | Reward liability/fulfillment states and held-activity review queue |
-| Seller | `#/seller/studio` | Section editor, drag-and-drop reorder, theme & mobile layout controls, bullet importer, publish flow |
+| Seller | `#/seller/studio` | Visual page builder: edit on the page, rich text, sections, page and section design, templates, bullet importer, publish flow |
 | Seller | `#/seller/recovery` | Order-bump and declined-bump referral recovery configurator with live thank-you preview |
 | Seller | `#/seller/tracking` · `#/seller/setup` | Hosted vs. external signal matrix, attribution conflict rules, privacy limits, modular onboarding |
 | Buyer | `#/shop` · `#/shop/:id` | Discovery with share-to-earn tags, shopping/promoting mode switch, inline listing checkout |
