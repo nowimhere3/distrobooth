@@ -4,6 +4,8 @@
    MODEL (stored in page drafts, frozen into published revisions; never HTML):
      {rt: 1, blocks: [{t: 'p'|'h2'|'h3'|'li', list?: 'ul'|'ol', align?: 'center'|'right', runs: [Run]}]}
      Run = {text, b?, i?, u?, hl?, color?, font?, size?, link?} | {br: 1}
+     hl is 1 (the default yellow) or a #rrggbb colour. b/i/u/hl may be 0: "not this, although the bullet list says so".
+     A bullet list may also carry an inherited style (section.data.listStyle); a run's own marks override it.
    Line fields use the same model with one paragraph and no links or lists.
    - Rendering escapes every string and re-validates every attribute, so stored content can never inject markup.
    - The editor's DOM is only ever *read* through rtParse(), an allowlist parser: unknown elements keep their text,
@@ -24,6 +26,8 @@ const RT_SIZES = [12, 14, 16, 18, 20, 24, 30, 36, 48, 60, 72];
 const RT_COLORS = [['Ink', '#19181e'], ['Slate', '#595763'], ['Brand', 'brand'], ['Terracotta', '#c43c20'], ['Amber', '#a86400'], ['Green', '#136847'], ['Teal', '#0f6f78'], ['Blue', '#2a58bc'], ['Violet', '#5c49cb'], ['Plum', '#834184'], ['White', '#ffffff']];
 const RT_STYLES = [['p', 'Normal text'], ['h2', 'Heading'], ['h3', 'Subheading']];
 const HEX = /^#[0-9a-f]{6}$/;
+const HL_YELLOW = '#ffe68a';
+const RT_HIGHLIGHTS = [['Yellow', HL_YELLOW], ['Green', '#c9f2c7'], ['Blue', '#cfe6ff'], ['Pink', '#ffd1dc'], ['Orange', '#ffdcb0'], ['Violet', '#e4d8ff']];
 const FONT_FIRST = {'system-ui': 'sans', georgia: 'editorial', 'ui-rounded': 'rounded', 'palatino linotype': 'classic', seravek: 'humanist', 'ui-monospace': 'mono'};
 
 /* ---------- validation ---------- */
@@ -69,8 +73,10 @@ const MARKS = ['b', 'i', 'u', 'hl', 'color', 'font', 'size', 'link'];
 const sameMarks = (a, b) => !a.br && !b.br && MARKS.every(k => (a[k] ?? null) === (b[k] ?? null));
 function cleanRun(r) {
   const o = {text: r.text};
-  if (r.b) o.b = 1; if (r.i) o.i = 1; if (r.u) o.u = 1;
-  if (r.hl) o.hl = 1;
+  for (const k of ['b', 'i', 'u']) { if (r[k]) o[k] = 1; else if (r[k] === 0) o[k] = 0; }
+  if (r.hl === 0) o.hl = 0;
+  else if (r.hl === 1 || r.hl === true || r.hl === HL_YELLOW) o.hl = 1;
+  else if (HEX.test(r.hl)) o.hl = r.hl;
   if (r.color && colorOK(r.color)) o.color = r.color;
   if (r.font && Object.hasOwn(FONTS, r.font)) o.font = r.font;
   if (r.size && RT_SIZES.includes(r.size)) o.size = r.size;
@@ -163,10 +169,25 @@ function rtRunHTML(r, ctx) {
   if (r.font && Object.hasOwn(FONTS, r.font)) st.push('font-family:' + FONTS[r.font][1]);
   if (r.size && RT_SIZES.includes(r.size)) st.push('font-size:' + sizeCss(r.size));
   if (st.length) h = `<span style="${esc(st.join(';'))}">${h}</span>`;
-  if (r.u) h = `<u>${h}</u>`;
-  if (r.i) h = `<em>${h}</em>`;
-  if (r.b) h = `<strong>${h}</strong>`;
-  if (r.hl) h = `<mark class="rt-highlight">${h}</mark>`;
+  // toggles: the run's own value wins, otherwise the bullet list's. The editor tags inherited and switched-off marks
+  // so that rtParse never writes a list style into a bullet's own text.
+  const inherit = ctx.inherit || {}, off = [];
+  const wrap = (k, open, close) => {
+    const own = r[k], value = own !== undefined ? own : inherit[k];
+    if (ctx.edit && own === 0 && inherit[k]) off.push(k);
+    if (value) h = `<${open(value)}${ctx.edit && own === undefined ? ` data-inh="${k}"` : ''}>${h}</${close}>`;
+  };
+  wrap('u', () => 'u', 'u');
+  wrap('i', () => 'em', 'em');
+  wrap('b', () => 'strong', 'strong');
+  wrap('hl', value => {
+    // a list colour must show through the highlight's own ink; a run's colour sits inside the mark and already does
+    const listInk = inherit.color && !r.color ? 'color:inherit' : '';
+    if (!HEX.test(value)) return 'mark class="rt-highlight"' + (listInk ? ` style="${listInk}"` : '');
+    const ink = listInk || (r.color ? '' : 'color:' + readableInk(value));
+    return `mark class="rt-highlight" style="background:${value}${ink ? ';' + ink : ''}"`;
+  }, 'mark');
+  if (off.length) h = `<span data-off="${off.join(' ')}">${h}</span>`;
   const href = r.link && safeHref(r.link);
   if (href) {
     if (href === '@checkout') {
@@ -176,7 +197,31 @@ function rtRunHTML(r, ctx) {
   }
   return h;
 }
-const rtLineHTML = v => isRich(v) ? (rtLineDoc(v).blocks[0]?.runs || []).map(r => rtRunHTML(r, {})).join('') : esc(rtPlain(v));
+function rtLineHTML(v, ctx = {}) {
+  const styled = ctx.inherit && ['b', 'i', 'u', 'hl'].some(k => ctx.inherit[k]);
+  if (!isRich(v)) return styled && rtPlain(v) ? rtRunHTML({text: rtPlain(v)}, ctx) : esc(rtPlain(v));
+  return (rtLineDoc(v).blocks[0]?.runs || []).map(r => rtRunHTML(r, ctx)).join('');
+}
+// The inherited style of a whole bullet list: only known, validated values survive.
+function cleanListStyle(v) {
+  const o = {};
+  if (!v || typeof v !== 'object') return o;
+  for (const k of ['b', 'i', 'u']) if (v[k] === 1) o[k] = 1;
+  if (v.hl === 1 || HEX.test(v.hl)) o.hl = v.hl;
+  if (v.color && colorOK(v.color)) o.color = v.color;
+  if (v.font && Object.hasOwn(FONTS, v.font)) o.font = v.font;
+  if (RT_SIZES.includes(v.size)) o.size = v.size;
+  if (['left', 'center', 'right'].includes(v.align)) o.align = v.align;
+  return o;
+}
+// Font, size and colour cascade from the list item, so a run's own value overrides them naturally.
+function listStyleCss(ls) {
+  const st = [];
+  if (ls.font) st.push('font-family:' + FONTS[ls.font][1]);
+  if (ls.size) st.push('font-size:' + sizeCss(ls.size));
+  if (ls.color) st.push('color:' + (ls.color === 'brand' ? 'var(--brand)' : ls.color));
+  return st.join(';');
+}
 const rtLineAlign = v => isRich(v) ? rtLineDoc(v).blocks[0]?.align : undefined;
 const rtLineAttr = v => rtLineAlign(v) ? ` data-rt-align="${rtLineAlign(v)}"` : '';
 function rtHTML(v, ctx = {}) {
@@ -208,7 +253,7 @@ function marksOf(el, m, pending) {
   if (t === 'B' || t === 'STRONG') o.b = 1;
   if (t === 'I' || t === 'EM') o.i = 1;
   if (t === 'U' || t === 'INS') o.u = 1;
-  if (t === 'MARK') o.hl = 1;
+  if (t === 'MARK') o.hl = normColor(st?.backgroundColor) || 1;
   if (t === 'A') { const h = safeHref(el.getAttribute('href')); if (h) o.link = h; else delete o.link; }
   if (t === 'FONT') {
     const c = normColor(el.getAttribute('color')); if (c) o.color = c;
@@ -222,10 +267,13 @@ function marksOf(el, m, pending) {
     if (fs) { if (fs === 'italic' || fs === 'oblique') o.i = 1; else delete o.i; }
     const td = st.textDecorationLine || st.textDecoration;
     if (td) { if (/underline/.test(td)) o.u = 1; else if (/none/.test(td)) delete o.u; }
-    if (st.color) { const c = normColor(st.color); if (c) o.color = c; else delete o.color; }
+    if (st.color && t !== 'MARK') { const c = normColor(st.color); if (c) o.color = c; else delete o.color; }
     if (st.fontFamily) { const f = fontKeyOf(st.fontFamily); if (f) o.font = f; else delete o.font; }
     if (st.fontSize) { const z = st.fontSize === 'xxx-large' ? pending.size : sizeOf(st.fontSize); if (z) o.size = z; else if (/inherit|initial|medium/.test(st.fontSize)) delete o.size; }
   }
+  // marks that only show the bullet list's style are not part of the text; switched-off marks are
+  for (const k of el.getAttribute('data-inh')?.split(' ') || []) { if (m[k] === undefined) delete o[k]; else o[k] = m[k]; }
+  for (const k of el.getAttribute('data-off')?.split(' ') || []) if (['b', 'i', 'u', 'hl'].includes(k)) o[k] = 0;
   return o;
 }
 /* Returns {doc, map}: map links DOM nodes to model positions so a selection survives re-rendering.
@@ -352,7 +400,17 @@ const RTE = {
   hist: null,         // {key, stack: [{doc, sel}], i}
   pending: {},        // size chosen for the next execCommand-based typing style
   commit: null,       // (el, doc) => void, provided by the host
+  inherit: null,      // el => inherited list style for that field, provided by the host
+  group: null,        // a whole bullet list selected for formatting, provided by the host
 };
+const rteInherit = ed => RTE.inherit?.(ed) || {};
+const rteTarget = () => RTE.cur || RTE.group;
+// Applies (or removes) one mark, respecting what the bullet list already gives this run.
+function setMark(r, mark, val, inherit) {
+  if (val != null && val !== '') r[mark] = val;
+  else if (mark === 'hl' && inherit.hl) r.hl = 0;
+  else delete r[mark];
+}
 const rteKey = el => curPage()?.id + ':' + el.dataset.ed + ':' + el.dataset.k;
 function rteState(el) {
   const {doc, map} = rtParse(el, RTE.pending), sel = getSelection();
@@ -397,14 +455,17 @@ function rteRestore(ed, s, e) {
     const sel = getSelection(); sel.removeAllRanges(); sel.addRange(r);
   } catch { /* selection could not be restored: caret stays where the browser put it */ }
 }
-function rteRender(ed, doc, s, e) {
+function rtePaint(ed, doc) {
   if (ed.hasAttribute('data-rt-line')) {
-    ed.innerHTML = rtLineHTML(doc);
+    ed.innerHTML = rtLineHTML(doc, {edit: true, inherit: rteInherit(ed)});
     const align = rtLineAlign(doc);
     if (align) ed.dataset.rtAlign = align;
     else delete ed.dataset.rtAlign;
   } else ed.innerHTML = rtHTML(doc, {edit: true});
   ed.classList.toggle('is-empty', !rtPlain(doc).trim());
+}
+function rteRender(ed, doc, s, e) {
+  rtePaint(ed, doc);
   if (document.activeElement !== ed) ed.focus({preventScroll: true});
   if (s) rteRestore(ed, s, e);
 }
@@ -457,24 +518,30 @@ function rteApply(fn, {expandWord = false, ed = RTE.cur, state} = {}) {
   return true;
 }
 function rteToggleMark(mark) {
+  if (RTE.group) { RTE.group.update(st => { if (st[mark]) delete st[mark]; else st[mark] = 1; }); return; }
   const ed = RTE.cur; if (!ed) return;
-  const st = rteState(ed);
+  const st = rteState(ed), inherit = rteInherit(ed);
   const res = rteApply((doc, s, e) => {
     const rs = runsIn(doc, s, e); if (!rs.length) return false;
-    const on = rs.every(r => r[mark]);
-    rs.forEach(r => { if (on) delete r[mark]; else r[mark] = 1; });
+    const on = rs.every(r => r[mark] ?? inherit[mark]);
+    rs.forEach(r => {
+      if (on) { if (inherit[mark]) r[mark] = 0; else delete r[mark]; }
+      else if (inherit[mark]) delete r[mark];
+      else r[mark] = 1;
+    });
   }, {expandWord: true, state: st});
   const command = {b: 'bold', i: 'italic', u: 'underline'}[mark];
-  if (res === 'collapsed' && command) { document.execCommand('styleWithCSS', false, false); document.execCommand(command); rteToolbar(); }
+  if (res === 'collapsed' && command && !inherit[mark]) { document.execCommand('styleWithCSS', false, false); document.execCommand(command); rteToolbar(); }
 }
 function rteSetMark(mark, val) {
+  if (RTE.group) { RTE.saved = null; RTE.group.update(st => setMark(st, mark, val, {})); return; }
   const ed = RTE.cur || RTE.saved?.ed; if (!ed) return;
   const st = RTE.saved?.ed === ed && RTE.saved.state ? RTE.saved.state : rteState(ed);
   RTE.saved = null;
   const wholeField = mark === 'size' && st.collapsed && st.doc.blocks.length;
   const res = rteApply((doc, s, e) => {
     const rs = wholeField ? doc.blocks.flatMap(b => b.runs.filter(r => !r.br)) : runsIn(doc, s, e); if (!rs.length) return false;
-    rs.forEach(r => { if (val == null || val === '') delete r[mark]; else r[mark] = val; });
+    rs.forEach(r => setMark(r, mark, val, rteInherit(ed)));
   }, {expandWord: !wholeField, ed, state: st});
   if (res === 'collapsed' && val) {   // typing style for the next characters (parsed back by rtParse)
     ed.focus({preventScroll: true}); if (st) rteRestore(ed, st.s, st.e);
@@ -496,7 +563,9 @@ function rteToggleList(kind) {
 }
 function rteAlign(a) {
   const ed = RTE.cur;
-  if (!ed || !['left', 'center', 'right'].includes(a)) return;
+  if (!['left', 'center', 'right'].includes(a)) return;
+  if (RTE.group) { RTE.group.update(st => { st.align = a; }); return; }
+  if (!ed) return;
   const defaultLeft = !ed.hasAttribute('data-rt-line') && ['left', 'start'].includes(getComputedStyle(ed).textAlign);
   rteBlocks(b => {
     if (a === 'left' && defaultLeft) delete b.align;
@@ -504,6 +573,7 @@ function rteAlign(a) {
   });
 }
 function rteClear() {
+  if (RTE.group) { RTE.group.clear(); return; }
   rteApply((doc, s, e, state) => {
     const rs = state.collapsed ? doc.blocks[s.b]?.runs || [] : runsIn(doc, s, e);
     if (!rs.length) return false;
@@ -550,6 +620,7 @@ function fmtBar() {
     ${dd('fb-style', 'Normal text', 'fb-style')}${dd('fb-font', 'Page font', 'fb-font')}${dd('fb-size', 'Size', 'fb-size')}
     <i class="fb-sep"></i>${b('fb-mark', 'bold', 'Bold (Ctrl+B)', 'b')}${b('fb-mark', 'italic', 'Italic (Ctrl+I)', 'i')}${b('fb-mark', 'underline', 'Underline (Ctrl+U)', 'u')}${b('fb-mark', 'highlight', 'Highlight', 'hl')}
     <button type="button" class="fb-b fb-color" data-act="fb-color" aria-label="Text colour" title="Text colour">${icon('textc', 16)}<i class="fb-swatch"></i></button>
+    <button type="button" class="fb-b fb-hlc" data-act="fb-hlcolor" aria-haspopup="dialog" aria-label="Highlight colour" title="Highlight colour">${icon('chev', 13)}<i class="fb-hlswatch"></i></button>
     ${b('fb-link', 'link', 'Link (Ctrl+K)')}
     <i class="fb-sep"></i>${b('fb-list', 'ul', 'Bulleted list', 'ul')}${b('fb-list', 'ol', 'Numbered list', 'ol')}
     <i class="fb-sep"></i>${b('fb-align', 'alL', 'Align left', 'left')}${b('fb-align', 'alC', 'Align center', 'center')}${b('fb-align', 'alR', 'Align right', 'right')}
@@ -559,25 +630,124 @@ function fmtBar() {
 function rteToolbar() {
   const bar = $('.fmt-bar'); if (!bar) return;
   const ed = RTE.cur && RTE.cur.isConnected ? RTE.cur : null;
-  bar.classList.toggle('on', !!ed);
-  bar.querySelectorAll('button').forEach(x => { x.disabled = !ed; });
+  if (RTE.group && (ed || !RTE.group.valid())) RTE.group = null;
+  bar.classList.toggle('on', !!rteTarget() && (!!ed || !!RTE.group));
+  bar.querySelectorAll('button').forEach(x => { x.disabled = !ed && !RTE.group; });
   const hint = $('.fb-hint');
+  if (RTE.group) { rteGroupToolbar(bar, hint); return; }
   if (hint) hint.innerHTML = ed ? `${icon('edit', 13)}<span>${esc(ed.getAttribute('aria-label') || 'Text')} · Select words to format them</span>` : `${icon('edit', 13)}<span>Click any text on the page to edit it</span>`;
   if (!ed) { bar.querySelectorAll('[aria-pressed]').forEach(x => x.setAttribute('aria-pressed', 'false')); return; }
   if (ed.hasAttribute('data-rt-line')) bar.querySelectorAll('[data-act=fb-style], [data-act=fb-list], [data-act=fb-link]').forEach(x => { x.disabled = true; });
-  const st = rteState(ed), blk = st.doc.blocks[st.s.b] || {t: 'p', runs: []};
+  const st = rteState(ed), blk = st.doc.blocks[st.s.b] || {t: 'p', runs: []}, inherit = rteInherit(ed);
   const rs = st.collapsed ? null : runsIn(clone(st.doc), st.s, st.e);
   const at = runAtCaret(blk, st.s.o);
-  const has = k => rs && rs.length ? rs.every(r => r[k]) : !!at[k] || (k !== 'hl' && st.collapsed && document.queryCommandState({b: 'bold', i: 'italic', u: 'underline'}[k]));
+  const has = k => rs && rs.length ? rs.every(r => r[k] ?? inherit[k]) : !!(at[k] ?? inherit[k]) || (k !== 'hl' && !inherit[k] && st.collapsed && document.queryCommandState({b: 'bold', i: 'italic', u: 'underline'}[k]));
   for (const k of ['b', 'i', 'u', 'hl']) bar.querySelector(`[data-act=fb-mark][data-v=${k}]`)?.setAttribute('aria-pressed', String(!!has(k)));
   for (const k of ['ul', 'ol']) bar.querySelector(`[data-act=fb-list][data-v=${k}]`)?.setAttribute('aria-pressed', String(blk.t === 'li' && blk.list === k));
-  for (const k of ['left', 'center', 'right']) bar.querySelector(`[data-act=fb-align][data-v=${k}]`)?.setAttribute('aria-pressed', String((blk.align || 'left') === k));
-  const one = k => rs && rs.length ? (rs.every(r => r[k] === rs[0][k]) ? rs[0][k] : undefined) : at[k];
+  for (const k of ['left', 'center', 'right']) bar.querySelector(`[data-act=fb-align][data-v=${k}]`)?.setAttribute('aria-pressed', String((blk.align || inherit.align || 'left') === k));
+  const value = (r, k) => r[k] ?? inherit[k];
+  const one = k => rs && rs.length ? (rs.every(r => value(r, k) === value(rs[0], k)) ? value(rs[0], k) : undefined) : value(at, k);
   bar.querySelector('.fb-style span').textContent = (RT_STYLES.find(x => x[0] === (blk.t === 'li' ? 'p' : blk.t)) || RT_STYLES[0])[1];
-  const f = one('font'); bar.querySelector('.fb-font span').textContent = f ? FONTS[f][0] : 'Page font';
-  const z = one('size'); bar.querySelector('.fb-size span').textContent = z ? String(z) : 'Size';
-  const c = one('color'); bar.querySelector('.fb-swatch').style.background = c ? (c === 'brand' ? 'var(--pbrand, var(--signal))' : c) : 'currentColor';
+  rteShowValues(bar, one('font'), one('size'), one('color'), one('hl'));
   bar.querySelector('[data-act=fb-link]')?.setAttribute('aria-pressed', String(!!(rs && rs.length ? rs.some(r => r.link) : at.link)));
+}
+
+function rteShowValues(bar, f, z, c, hl) {
+  bar.querySelector('.fb-font span').textContent = f ? FONTS[f][0] : 'Page font';
+  bar.querySelector('.fb-size span').textContent = z ? String(z) : 'Size';
+  bar.querySelector('.fb-swatch').style.background = c ? (c === 'brand' ? 'var(--pbrand, var(--signal))' : c) : 'currentColor';
+  bar.querySelector('.fb-hlswatch').style.background = hl ? (hl === 1 ? HL_YELLOW : hl) : 'transparent';
+}
+function rteGroupToolbar(bar, hint) {
+  const st = RTE.group.get();
+  if (hint) hint.innerHTML = `${icon('edit', 13)}<span>Whole bullet list · changes apply to every bullet</span>`;
+  bar.querySelectorAll('[data-act=fb-style], [data-act=fb-list], [data-act=fb-link]').forEach(x => { x.disabled = true; x.setAttribute('aria-pressed', 'false'); });
+  for (const k of ['b', 'i', 'u', 'hl']) bar.querySelector(`[data-act=fb-mark][data-v=${k}]`)?.setAttribute('aria-pressed', String(!!st[k]));
+  for (const k of ['left', 'center', 'right']) bar.querySelector(`[data-act=fb-align][data-v=${k}]`)?.setAttribute('aria-pressed', String(st.align === k));
+  bar.querySelector('.fb-style span').textContent = RT_STYLES[0][1];
+  rteShowValues(bar, st.font, st.size, st.color, st.hl);
+}
+
+/* ---------- text and highlight colour through the universal picker ---------- */
+function rteBackdropOf(el) {
+  for (let x = el; x; x = x.parentElement) {
+    const c = getComputedStyle(x).backgroundColor;
+    if (c && !/rgba\(.*,\s*0\)$/.test(c) && c !== 'transparent') return normColor(c) || '#ffffff';
+  }
+  return '#ffffff';
+}
+// The selection's document with one mark applied: used for both the live preview and the commit.
+function rteMarked(saved, mark, val) {
+  const {state, ed} = saved, doc = clone(state.doc);
+  if (!doc.blocks.length) return null;
+  let {s, e} = state, rs = null;
+  if (state.collapsed) {
+    const w = wordAt(doc, s);
+    if (w) [s, e] = w;
+    else if (mark === 'hl') rs = doc.blocks.flatMap(b => b.runs.filter(r => !r.br));
+    else return null;
+  }
+  rs = rs || runsIn(doc, s, e);
+  if (!rs.length) return null;
+  rs.forEach(r => setMark(r, mark, val, rteInherit(ed)));
+  return {doc: rtKeep(doc), s: state.s, e: state.e};
+}
+function rteColorPick(anchor, mark) {
+  const target = rteTarget(); if (!target) return;
+  const brand = curPage().draft.theme.brand, group = RTE.group;
+  const saved = group ? null : rteSaveSel();
+  const inherit = group ? {} : rteInherit(saved.ed);
+  const current = group ? group.get()[mark] : (() => {
+    const {state} = saved, rs = state.collapsed ? [runAtCaret(state.doc.blocks[state.s.b] || {runs: []}, state.s.o)] : runsIn(clone(state.doc), state.s, state.e);
+    const values = new Set(rs.map(r => r[mark] ?? inherit[mark]));
+    return values.size === 1 ? [...values][0] : undefined;
+  })();
+  const isHl = mark === 'hl';
+  const stored = v => isHl && v === HL_YELLOW ? 1 : v;
+  const shown = v => v === 1 ? HL_YELLOW : v || '';
+  const surface = () => group ? rteBackdropOf(group.element()) : rteBackdropOf(saved.ed);
+  const textInk = () => normColor(getComputedStyle(group ? group.element() : saved.ed).color) || '#19181e';
+  let groupBefore = null;
+  openColorPicker(anchor, {
+    title: isHl ? 'Highlight colour' : 'Text colour',
+    value: shown(current),
+    presetAct: isHl ? 'fb-hl-set' : 'fb-color-set',
+    inherit: {label: isHl ? 'No highlight' : 'Default colour'},
+    presets: (isHl ? RT_HIGHLIGHTS : RT_COLORS).map(([label, value]) => ({label, value, css: value === 'brand' ? brand : value})),
+    resolve: v => v === 'brand' ? brand : v,
+    contrast: hex => {
+      const other = isHl ? textInk() : surface();
+      return {ratio: contrastRatio(hex, other), note: isHl ? 'with the text' : 'against the background'};
+    },
+    preview: v => {
+      if (group) { if (groupBefore === null) groupBefore = group.snapshot(); group.update(st => setMark(st, mark, stored(v), {}), {preview: true}); return; }
+      const next = rteMarked(saved, mark, stored(v));
+      if (next && saved.ed.isConnected) rtePaint(saved.ed, next.doc);
+    },
+    commit: (v, {outside}) => {
+      RTE.saved = null;
+      if (group) { group.update(st => setMark(st, mark, stored(v), {}), {outside}); return; }
+      const {ed, state} = saved; if (!ed.isConnected) return;
+      const next = rteMarked(saved, mark, stored(v));
+      if (!next) {   // nothing selected: set the style for the next characters typed
+        rtePaint(ed, state.doc);
+        if (!outside) { RTE.saved = saved; rteSetMark(mark, stored(v)); }
+        return;
+      }
+      rteHistInit(ed);
+      rtePaint(ed, next.doc);
+      rteSave(ed, next.doc, {sel: {s: next.s, e: next.e}});
+      if (!outside) { ed.focus({preventScroll: true}); rteRestore(ed, next.s, next.e); }
+      rteToolbar();
+    },
+    cancel: () => {
+      RTE.saved = null;
+      if (group) { group.restore(groupBefore); return; }
+      const {ed, state} = saved; if (!ed.isConnected) return;
+      rtePaint(ed, state.doc); ed.focus({preventScroll: true}); rteRestore(ed, state.s, state.e); rteToolbar();
+    },
+    dismiss: ({outside}) => { RTE.saved = null; if (!outside && saved?.ed.isConnected) { saved.ed.focus({preventScroll: true}); rteRestore(saved.ed, saved.state.s, saved.state.e); } },
+  });
 }
 
 /* ---------- popovers (menus keep the text selection: their buttons never take focus) ---------- */
@@ -592,14 +762,17 @@ function rtePop(anchor, html, cls = '') {
   p.style.top = (r.bottom + 6 + h > innerHeight - 8 ? Math.max(8, r.top - h - 6) : r.bottom + 6) + 'px';
   return p;
 }
-function closePop() { $('#st-pop')?.remove(); }
+function closePop() {
+  finishColorPicker(true, {outside: true});   // a press elsewhere completes an open colour choice
+  $('#st-pop')?.remove();
+}
 document.addEventListener('mousedown', e => {
   if (e.target.closest?.('.fmt-bar button, #st-pop button, .sp-edit .sp-tools button, [data-act=st-save-draft]')) e.preventDefault();   // keep the editor's selection
-  if (!e.target.closest?.('#st-pop') && !e.target.closest?.('[aria-haspopup],[data-act=st-ins],[data-act=st-add-menu],[data-act=fb-color],[data-act=fb-link]')) closePop();
+  if (!e.target.closest?.('#st-pop') && !e.target.closest?.('[aria-haspopup],[data-act=st-ins],[data-act=st-add-menu],[data-act=fb-color],[data-act=fb-hlcolor],[data-act=fb-link]')) closePop();
 });
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && $('#st-pop')) { closePop(); RTE.saved?.ed?.focus(); } });
 const popItem = (act, v, label, extra = '', cls = '') => `<button type="button" class="pop-i ${cls}" data-act="${act}" data-v="${esc(v)}" role="menuitem" ${extra}>${label}</button>`;
-const rteSaveSel = () => { const ed = RTE.cur; RTE.saved = ed ? {ed, state: rteState(ed)} : null; return RTE.saved; };
+const rteSaveSel = () => { const ed = RTE.group ? null : RTE.cur; RTE.saved = ed ? {ed, state: rteState(ed)} : null; return RTE.saved; };
 Object.assign(ACT, {
   'fb-mark': el => rteToggleMark(el.dataset.v),
   'fb-list': el => rteToggleList(el.dataset.v),
@@ -607,16 +780,14 @@ Object.assign(ACT, {
   'fb-clear': () => rteClear(),
   'fb-style': el => { if (!RTE.cur) return; rteSaveSel(); rtePop(el, RT_STYLES.map(([t, l]) => popItem('fb-style-set', t, `<span class="pop-${t}">${l}</span>`)).join(''), 'pop-styles'); },
   'fb-style-set': el => { closePop(); const s = RTE.saved; RTE.saved = null; if (s) rteApply((doc, a, b) => { for (let i = a.b; i <= b.b; i++) if (doc.blocks[i]) { doc.blocks[i].t = el.dataset.v; delete doc.blocks[i].list; } }, {ed: s.ed, state: s.state}); },
-  'fb-font': el => { if (!RTE.cur) return; rteSaveSel(); rtePop(el, popItem('fb-font-set', '', 'Page font <small>default</small>') + Object.entries(FONTS).map(([k, [l, fam]]) => popItem('fb-font-set', k, `<span style="font-family:${esc(fam)}">${esc(l)}</span>`)).join(''), 'pop-fonts'); },
+  'fb-font': el => { if (!rteTarget()) return; rteSaveSel(); rtePop(el, popItem('fb-font-set', '', 'Page font <small>default</small>') + Object.entries(FONTS).map(([k, [l, fam]]) => popItem('fb-font-set', k, `<span style="font-family:${esc(fam)}">${esc(l)}</span>`)).join(''), 'pop-fonts'); },
   'fb-font-set': el => { closePop(); rteSetMark('font', el.dataset.v || null); },
-  'fb-size': el => { if (!RTE.cur) return; rteSaveSel(); rtePop(el, popItem('fb-size-set', '', 'Default') + RT_SIZES.map(z => popItem('fb-size-set', z, `<span>${z}</span>`)).join(''), 'pop-sizes'); },
+  'fb-size': el => { if (!rteTarget()) return; rteSaveSel(); rtePop(el, popItem('fb-size-set', '', 'Default') + RT_SIZES.map(z => popItem('fb-size-set', z, `<span>${z}</span>`)).join(''), 'pop-sizes'); },
   'fb-size-set': el => { closePop(); rteSetMark('size', el.dataset.v ? +el.dataset.v : null); },
-  'fb-color': el => {
-    if (!RTE.cur) return; rteSaveSel();
-    rtePop(el, `<div class="pop-sw">${popItem('fb-color-set', '', '<i class="sw-auto"></i>', 'title="Default colour" aria-label="Default colour"')}${RT_COLORS.map(([l, c]) => popItem('fb-color-set', c, `<i style="background:${c === 'brand' ? 'var(--pbrand, var(--signal))' : c}"></i>`, `title="${l}" aria-label="${l}"`)).join('')}</div>
-      <label class="pop-custom">${icon('textc', 14)} Custom <input type="color" value="#5c49cb" data-on="fb-color-custom" aria-label="Custom text colour"></label>`, 'pop-colors');
-  },
-  'fb-color-set': el => { closePop(); rteSetMark('color', el.dataset.v || null); },
+  'fb-color': el => rteColorPick(el, 'color'),
+  'fb-hlcolor': el => rteColorPick(el, 'hl'),
+  'fb-color-set': el => { if (CP) { if (cpSet(el.dataset.v)) finishColorPicker(true); } },
+  'fb-hl-set': el => { if (CP) { if (cpSet(el.dataset.v)) finishColorPicker(true); } },
   'fb-link': el => {
     if (!RTE.cur || RTE.cur.hasAttribute('data-rt-line')) return;
     const s = rteSaveSel(), L = s.state.collapsed ? linkAt(s.state.doc, s.state.s) : runsIn(clone(s.state.doc), s.state.s, s.state.e).find(r => r.link);
@@ -635,11 +806,11 @@ ON.submit['fb-link-form'] = f => {
   if (!r.ok) { const m = f.querySelector('.pop-err'); m.hidden = false; m.textContent = r.msg; return; }
   closePop(); RTE.saved = null;
 };
-ON.change['fb-color-custom'] = el => { const c = normColor(el.value); closePop(); if (c) rteSetMark('color', c); };
 
 /* ---------- editor events ---------- */
 document.addEventListener('focusin', e => {
   const ed = e.target.closest?.('[data-rich][contenteditable]');
+  if (ed && RTE.group) { RTE.group = null; $$('.list-selected').forEach(x => x.classList.remove('list-selected')); }
   if (ed) { if (RTE.cur !== ed) { RTE.cur = ed; rteHistInit(ed); } rteToolbar(); }
   else if (!e.target.closest?.('#st-pop, .fmt-bar')) { RTE.cur = null; rteToolbar(); }
 });
@@ -650,6 +821,12 @@ document.addEventListener('selectionchange', () => {
 });
 document.addEventListener('keydown', e => {
   const ed = e.target.closest?.('[data-rich][contenteditable]');
+  if (!ed && RTE.group && (e.ctrlKey || e.metaKey) && !e.altKey && !e.target.closest?.('input,textarea,select')) {
+    const k = e.key.toLowerCase();
+    if (['b', 'i', 'u'].includes(k)) { e.preventDefault(); rteToggleMark(k); }
+    else if (k === '\\') { e.preventDefault(); rteClear(); }
+    return;
+  }
   if (!ed) return;
   const mod = e.ctrlKey || e.metaKey, k = e.key.toLowerCase();
   if (k === 'enter' && ed.hasAttribute('data-rt-line')) { e.preventDefault(); ACT['st-ed-enter']?.(ed, e); return; }
@@ -683,5 +860,11 @@ function rteInput(ed) {
   // apply the chosen size to typing-style spans created by execCommand (fontSize 7 -> the real size)
   if (RTE.pending.size) ed.querySelectorAll('span[style*="xxx-large"], font[size="7"]').forEach(x => { x.style.fontSize = sizeCss(RTE.pending.size); x.removeAttribute('size'); });
   ed.querySelectorAll('span[style*="rgb(1, 2, 3)"]').forEach(x => { x.style.color = 'var(--brand)'; });
+  // the first characters of a new bullet have no wrapper yet: repaint so the list's bold, italic etc. show at once
+  const inherit = rteInherit(ed);
+  if (['b', 'i', 'u', 'hl'].some(k => inherit[k]) && [...ed.childNodes].some(n => n.nodeType === 3 && n.nodeValue)) {
+    const st = rteState(ed);
+    rteRender(ed, st.doc, st.s, st.e);
+  }
 }
 try { document.execCommand('defaultParagraphSeparator', false, 'p'); } catch { /* older engines */ }

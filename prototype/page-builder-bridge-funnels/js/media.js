@@ -68,16 +68,22 @@ function videoLinks(video, muted) {
 
 const imageMode = s => s.type === 'hero' ? s.data.art : s.data.style;
 const usesHostedImage = s => ['hero', 'image'].includes(s.type) && imageMode(s) === 'hosted';
-function mediaIssues(doc) {
+function mediaIssues(doc, pageType = 'sales') {
   const issues = [];
+  const checkImage = s => {
+    if (!usesHostedImage(s)) return;
+    if (!hostedImageUrl(s.data.src)) issues.push({id: 'image-url', text: 'A hosted picture needs a valid HTTPS image URL.', fix: 'Replace or remove the picture.'});
+    if (s.data.decorative !== true && !String(s.data.alt ?? '').trim()) issues.push({id: 'image-alt', text: 'A hosted picture needs alternative text.', fix: 'Describe the image or mark it decorative.'});
+  };
   for (const s of doc.sections) {
     if (s.type === 'video' && String(s.data.url ?? '').trim()) {
       const {error} = parseVideo(s.data.url);
       if (error) issues.push({id: 'video-url', text: error, fix: 'Replace or remove the video URL.'});
     }
-    if (!usesHostedImage(s)) continue;
-    if (!hostedImageUrl(s.data.src)) issues.push({id: 'image-url', text: 'A hosted picture needs a valid HTTPS image URL.', fix: 'Replace or remove the picture.'});
-    if (s.data.decorative !== true && !String(s.data.alt ?? '').trim()) issues.push({id: 'image-alt', text: 'A hosted picture needs alternative text.', fix: 'Describe the image or mark it decorative.'});
+    checkImage(s);
+    for (const node of sectionElements(s, pageType)) {
+      if (node.extra && node.t === 'picture') checkImage({type: 'image', data: extraContent(s, node.id)});
+    }
   }
   return issues;
 }

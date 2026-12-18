@@ -177,6 +177,35 @@ Run `node tests/elements.cjs` from this prototype folder. The suite compares the
 
 From the prototype folder, run `node tests/formatting.cjs` for the focused checks. Add `--screenshots screenshots/universal-text` to capture examples. Run `node tests/capture-baseline.cjs - screenshots/universal-text/baseline-build-3` to compare untouched pages and starter templates at 1280 px and 390 px.
 
+## Universal Studio Color and List Formatting
+
+**One colour picker** (`js/color.js`) serves the brand colour, page background, backdrop, section background, text colour and highlight: saturation/brightness grid, hue strip, preview, HEX field, named presets, saved brand colours, the last eight recent colours, and a reset to the inherited colour where one exists. Presets keep their stored names; custom colours are stored as validated `#rrggbb`. The canvas previews while you drag, one completed choice is one undo step, **Escape** or Cancel restores the previous value, and a press elsewhere completes the choice. Contrast is reported and never blocks, except that the checkout keeps its existing light-background rule.
+
+Saved and recent colours are private to the seller or to each affiliate. They live in `S.library[owner]`, never in a page or a published revision.
+
+A light custom brand colour also stores dark button text (`theme.brandInk`). Pages nobody edits render as before.
+
+**Whole bullet list:** press a bullet's check mark or the space beside its text, or use **All bullets** on the section (or **Format all bullets** in the inspector). The toolbar then sets font, size, bold, italic, underline, highlight, colours and alignment for every bullet. Style, list and link controls stay off. The heading and each bullet stay independently editable.
+
+- The list style is stored once (`data.listStyle`); bullet words are not rewritten, and new bullets pick it up.
+- A bullet's or word's own formatting wins over the list style, including switching off the list's bold, italic, underline or highlight.
+- A later list change does not erase those overrides.
+- **Clear formatting** on the whole list removes the list style and every bullet's own formatting, keeping the words. On a single bullet or selection it returns that text to the list style.
+
+Colours follow the brand colour (buttons and section backgrounds); there is no separate card, border or per-button colour. A section's background picker also colours its card.
+
+From the prototype folder, run `node tests/color.cjs`. Add `--screenshots screenshots/color-and-lists` to capture examples.
+
+## Universal Studio Element Freedom
+
+Open a section and choose **Add element**. Select an element on the canvas or in the expanded page outline to use **Add before**, **Add after**, **Duplicate**, **Replace**, **Move to section**, or **Remove**. Drag within the outline to reorder elements in the same section, or use **Up** and **Down**. A replacement that discards content asks for confirmation. Use **Undo**, **Redo**, **Save draft**, and **Preview draft** in the Studio toolbar.
+
+Headline and Text sections accept all elements available to the page owner. Call to action, Image, and Bullet points have narrower menus. Product buttons keep their page’s protected checkout or vendor destination. Affiliates can use the same editor controls and publish when a tracked destination is visible on each device. Checkout remains a protected section.
+
+Each added element stores its own copy, formatting, or media. In a bullet list, choose **Format all bullets** to set its inherited style. New bullets inherit it, and duplicated lists carry both the style and individual overrides. A move can target a compatible section that shows the element on its current devices and has room for its existing ID. Older sections materialize their preset on a structural edit.
+
+From the prototype folder, run `node tests/element-freedom.cjs`. Add `--screenshots screenshots/element-freedom` to capture the walkthrough. Compare legacy pages and starter templates with `node tests/capture-baseline.cjs - screenshots/element-freedom/baseline-build-5`.
+
 ## Commercial decisions and remaining scope
 
 Stated by the Head Coach. The prototype phase notes above identify the features currently implemented.

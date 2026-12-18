@@ -9,7 +9,9 @@
 
    Page document additions (all optional, so V2 documents and revisions are unchanged until a seller edits them):
      doc.layout  = {width, spacing, frame, backdrop, dividers, border}      (page canvas)
-     section.style = {bg, pad, box, border, align}                         (per-section appearance)
+     section.style = {bg, bgc, pad, box, border, align}                    (per-section appearance; bgc = custom #rrggbb)
+     bullets data.listStyle = {b,i,u,hl,color,font,size,align}             (inherited by every bullet)
+     theme.brandInk                                                        (dark button text for a light brand colour)
      rich fields hold a structured rich-text model (richtext.js), or a legacy plain string. */
 
 const BGS = [['#fbf8f3', 'Warm paper'], ['#ffffff', 'White'], ['#eef2f6', 'Mist'], ['#15131c', 'Midnight']];
@@ -32,7 +34,7 @@ const SEC_BG = {   // key: [label, swatch, tone] (tone null = follows the page)
   tint: ['Brand tint', 'color-mix(in srgb, var(--brand) 10%, var(--tint-base))', null], brand: ['Brand', 'var(--brand)', 'dark'], ink: ['Midnight', '#17151f', 'dark'],
 };
 const SEC_PAD = {s: 'Tight', m: 'Normal', l: 'Roomy'};
-const STYLE_DEFAULT = {bg: '', pad: 'm', box: 'flat', border: false, align: ''};
+const STYLE_DEFAULT = {bg: '', bgc: '', pad: 'm', box: 'flat', border: false, align: ''};
 const styleOf = s => ({...STYLE_DEFAULT, ...(s.style || {})});
 // Store only values that differ from the defaults, so "back to default" really means "unchanged".
 function setOpt(holder, key, k, v, defaults) {
@@ -43,7 +45,7 @@ function setOpt(holder, key, k, v, defaults) {
 
 /* ---------- field helpers used by render() ---------- */
 const edAttrs = (x, s, k, label) => x.edit ? ` contenteditable="true" data-rich data-rt-line data-on="st-ed" data-ed="${esc(s.id)}" data-k="${esc(k)}" data-ph="${esc(label)}" spellcheck="true" aria-label="${esc(label)}"` : '';
-const edText = (x, s, k, val, tag, cls, label, attrs = '') => `<${tag}${cls ? ` class="${cls}"` : ''}${attrs}${rtLineAttr(val)}${edAttrs(x, s, k, label || k)}>${rtLineHTML(val)}</${tag}>`;
+const edText = (x, s, k, val, tag, cls, label, attrs = '', inherit = null) => `<${tag}${cls ? ` class="${cls}"` : ''}${attrs}${rtLineAttr(val)}${edAttrs(x, s, k, label || k)}>${rtLineHTML(val, {edit: x.edit, inherit})}</${tag}>`;
 function edRich(x, s, k, cls, label, attrs = '', v = s.data[k]) {
   if (!x.edit) return `<div class="rt ${cls || ''}"${attrs}>${rtHTML(v, {still: x.thumb, bridge: x.bridge, preview: x.preview})}</div>`;
   return `<div class="rt ${cls || ''} ${rtPlain(v).trim() ? '' : 'is-empty'}"${attrs} contenteditable="true" data-rich data-on="st-ed" data-ed="${esc(s.id)}" data-k="${esc(k)}" role="textbox" aria-multiline="true" aria-label="${esc(label || k)}" data-ph="Type here…" spellcheck="true">${rtHTML(v, {edit: true})}</div>`;
@@ -53,46 +55,80 @@ function edBodyCopy(x, s, k, value, label) {
   return x.edit || isRich(value) ? edRich(x, s, k, 'rt-copy', label, '', value) : `<p>${esc(value)}</p>`;
 }
 // Buttons store a semantic target (the page's checkout); the renderer resolves it at click time.
-function edBtn(x, s, k, cls, attrs = '', inlinePrice = null) {
-  const disclosure = x.bridge && x.doc.disclosure?.nearButtons === true && rtPlain(s.data[k]).trim()
+function edBtn(x, s, k, cls, attrs = '', inlinePrice = null, value = s.data[k]) {
+  const disclosure = x.bridge && x.doc.disclosure?.nearButtons === true && rtPlain(value).trim()
     ? `<small class="af-disclosure-near"><span data-disclosure-text>${esc(bridgeDisclosureText(x.doc, x.bridge))}</span></small>` : '';
   if (x.edit && inlinePrice) {
     return `<span class="sp-btn ${cls}"${attrs}><span>${edText(x, s, k, inlinePrice.label, 'span', '', 'Button text')}${esc(inlinePrice.separator)}${edText(x, s, 'price', inlinePrice.price, 'span', 'sp-inline-price', 'Promotional price', elementAttrs(s, x, 'price'))}</span></span></span>${disclosure}`;
   }
-  const label = inlinePrice?.label ?? s.data[k];
+  const label = inlinePrice?.label ?? value;
   const priceText = inlinePrice ? rtLineHTML(inlinePrice.price) : '';
   const priceAlign = inlinePrice ? rtLineAttr(inlinePrice.price) : '';
   const text = rtLineHTML(label) + (inlinePrice ? esc(inlinePrice.separator) + (priceAlign ? `<span${priceAlign}>${priceText}</span>` : priceText) : '');
   if (x.edit || x.thumb) return `<span class="sp-btn ${cls}"${attrs}${rtLineAttr(label)}${edAttrs(x, s, k, 'Button text')}>${text}</span>${disclosure}`;
-  if ((x.bridge || hasExplicitElements(s, x.pageType) || Object.hasOwn(s.data, 'price')) && !rtPlain(s.data[k]).trim()) return '';
+  if ((x.bridge || hasExplicitElements(s, x.pageType) || Object.hasOwn(s.data, 'price')) && !rtPlain(value).trim()) return '';
   const target = PAGE_TYPES[x.pageType].destination === 'vendor' ? bridgeTarget(x.bridge, x.preview) : 'href="#checkout" data-act="goto-checkout"';
   return `<a class="sp-btn ${cls}"${attrs}${rtLineAttr(label)} ${target}>${text}</a>${disclosure}`;
 }
 const DEFAULT_TRUST_LINE = '30-day guarantee · one-time price · secure checkout';
+function renderPicture(picture, x) {
+  if (usesHostedImage(picture)) return hostedPicture(picture, x);
+  if (imageMode(picture) === 'product') return art(x.p, true);
+  return picture.type === 'image' && imageMode(picture) !== 'none' ? '<div class="sp-grad"></div>' : '';
+}
+function renderBullets(s, x, data, key, attrs, id = '') {
+  const items = (data.items || []).filter(b => x.edit || rtPlain(b).trim());
+  const ls = cleanListStyle(data.listStyle), css = listStyleCss(ls);
+  const li = (list, off = 0) => list.map((b, i) => `<li${ls.align ? ` data-align="${rtLineAlign(b) || ls.align}"` : ''}${css ? ` style="${esc(css)}"` : ''}>${icon('check', 16)}${edText(x, s, key + '.' + (i + off), b, 'span', '', 'Bullet ' + (i + off + 1), '', ls)}</li>`).join('');
+  const ul = (ls.align ? ' sp-bul-al' : '') + (ls.size ? ' sp-bul-sized' : '');
+  const group = id && x.edit ? ` data-bullet-element="${esc(id)}"` : '';
+  const collapse = x.doc.mobile.collapseBullets && items.length > 4;
+  return `<ul class="sp-bul${ul} ${collapse ? 'only-d' : ''}"${attrs}${group}>${li(items)}</ul>${collapse ? `<div class="only-m"${attrs}${group}><ul class="sp-bul${ul}">${li(items.slice(0, 4))}</ul><details class="sp-more"><summary>Show all ${items.length}</summary><ul class="sp-bul${ul}">${li(items.slice(4), 4)}</ul></details></div>` : ''}`;
+}
+function renderExtraElement(s, x, node) {
+  const {id, t} = node, d = extraContent(s, id), a = elementAttrs(s, x, id);
+  const key = extraField(id, 'text'), label = ELEMENTS[t].label;
+  if (t === 'picture') {
+    const picture = renderPicture({type: 'image', data: d}, x);
+    return picture || x.edit ? `<div class="sp-extra-picture"${a}>${picture || '<p class="media-image-note">Choose a picture in the inspector.</p>'}</div>` : '';
+  }
+  if (t === 'bullets') return renderBullets(s, x, d, extraField(id, 'items'), a, id);
+  if (t === 'button') return edBtn(x, s, key, 'big', a, null, d.text);
+  if (t === 'supporting' || t === 'text') return edRich(x, s, key, t === 'supporting' ? 'sp-lead' : 'rt-body', label, a, d.text);
+  if (t === 'trust') return `<small class="sp-trust"${a}>${icon('shield', 13)} ${edText(x, s, key, d.text, 'span', '', label)}</small>`;
+  const [tag, cls] = ({
+    smallHeading: ['div', 'sp-eyebrow'],
+    headline: [x.mainElement === id ? 'h1' : 'h2', s.type === 'hero' && x.mainElement !== id ? 'sp-hero-headline' : ''],
+    price: ['span', 'sp-promo-price'],
+    caption: [s.type === 'image' ? 'figcaption' : 'p', 'sp-extra-caption'],
+  })[t];
+  return edText(x, s, key, d.text, tag, cls, label, a);
+}
 function renderHero(s, x) {
   const d = s.data, center = d.align === 'center', hosted = usesHostedImage(s), withArt = d.art === 'product' || hosted;
   const explicit = hasExplicitElements(s, x.pageType);
   const ids = explicit ? s.els.map(node => node.id) : ['eyebrow', 'headline', 'sub', 'cta', 'price', 'trust', 'art'];
   const button = elementById(s, x.pageType, 'cta'), price = elementById(s, x.pageType, 'price');
   const inlinePrice = explicit
-    ? price && button && rtPlain(d.price).trim() && rtPlain(d.cta).trim() && ids.indexOf('price') === ids.indexOf('cta') + 1 &&
+    ? price && !price.extra && button && !button.extra && rtPlain(d.price).trim() && rtPlain(d.cta).trim() && ids.indexOf('price') === ids.indexOf('cta') + 1 &&
       ['d', 'm'].every(v => elementVisible(button, v) === elementVisible(price, v)) &&
       {label: d.cta, separator: d.priceSeparator || ' · ', price: d.price}
     : parsedHeroPrice(s, x.pageType);
   const combined = inlinePrice && (x.edit || rtPlain(inlinePrice.label).trim()) ? inlinePrice : null;
   const markup = elementMarkup(s, x, {
     eyebrow: a => edText(x, s, 'eyebrow', d.eyebrow, 'div', 'sp-eyebrow', 'Small heading', a),
-    headline: a => edText(x, s, 'headline', d.headline, x.heroHeading || 'h1', x.heroHeading === 'h2' ? 'sp-hero-headline' : '', 'Main headline', a),
+    headline: a => edText(x, s, 'headline', d.headline, !explicit || x.mainElement === 'headline' ? 'h1' : 'h2', explicit && x.mainElement !== 'headline' ? 'sp-hero-headline' : '', 'Main headline', a),
     sub: a => edRich(x, s, 'sub', 'sp-lead', 'Subheadline', a),
     cta: a => edBtn(x, s, 'cta', 'big', a, combined),
     price: a => price && !combined ? edText(x, s, 'price', d.price, 'span', 'sp-promo-price', 'Promotional price', a) : '',
     trust: a => x.bridge ? '' : `<small class="sp-trust"${a}>${icon('shield', 13)} ${x.edit || Object.hasOwn(d, 'trust') ? edText(x, s, 'trust', d.trust ?? DEFAULT_TRUST_LINE, 'span', '', 'Trust line') : DEFAULT_TRUST_LINE}</small>`,
-    art: a => withArt ? `<div class="sp-hero-art"${a}>${hosted ? hostedPicture(s, x) : art(x.p, true)}</div>` : '',
+    art: a => withArt ? `<div class="sp-hero-art"${a}>${renderPicture(s, x)}</div>` : '',
   });
-  const pictureBefore = withArt && ids[0] === 'art', pictureAfter = withArt && ids.at(-1) === 'art';
-  const sideBySide = pictureBefore || pictureAfter;
-  const text = ids.filter(id => id !== 'art' || !sideBySide).map(markup).join('');
-  return `<div class="sp-w sp-hero-g${center ? ' sp-hero-c' : ''}${sideBySide ? '' : ' sp-hero-1'}">${pictureBefore ? markup('art') : ''}<div class="sp-hero-t">${text}</div>${pictureAfter ? markup('art') : ''}</div>`;
+  const isPicture = id => id === 'art' && withArt || elementById(s, x.pageType, id)?.t === 'picture';
+  const first = ids[0], last = ids.at(-1);
+  const before = ids.length > 1 && isPicture(first) && markup(first), after = !before && ids.length > 1 && isPicture(last) && markup(last);
+  const text = ids.filter(id => !(before && id === first) && !(after && id === last)).map(markup).join('');
+  return `<div class="sp-w sp-hero-g${center ? ' sp-hero-c' : ''}${before || after ? '' : ' sp-hero-1'}">${before || ''}<div class="sp-hero-t">${text}</div>${after || ''}</div>`;
 }
 function renderOrderedParts(s, x, parts) {
   const markup = elementMarkup(s, x, parts);
@@ -131,12 +167,9 @@ const SECTIONS = {
     fields: [{k: 'heading', kind: 'text', label: 'Heading'}, {k: 'items', kind: 'list', label: 'Bullets', item: 'Bullet', add: () => '[Write a bullet point]', max: 20}, {kind: 'import'}],
     defaults: () => ({heading: 'What you get', items: ['[Write what the buyer gets]', '[Write another thing they get]']}),
     render(s, x) {
-      const d = s.data, items = (d.items || []).filter(b => x.edit || rtPlain(b).trim());   // blank bullets never reach a public page
-      const li = (list, off = 0) => list.map((b, i) => `<li>${icon('check', 16)}${edText(x, s, 'items.' + (i + off), b, 'span', '', 'Bullet ' + (i + off + 1))}</li>`).join('');
-      const collapse = x.doc.mobile.collapseBullets && items.length > 4;
       return `<div class="sp-w sp-narrow">${renderOrderedParts(s, x, {
-        heading: a => edText(x, s, 'heading', d.heading, 'h2', '', 'Heading', a),
-        items: a => `<ul class="sp-bul ${collapse ? 'only-d' : ''}"${a}>${li(items)}</ul>${collapse ? `<div class="only-m"${a}><ul class="sp-bul">${li(items.slice(0, 4))}</ul><details class="sp-more"><summary>Show all ${items.length}</summary><ul class="sp-bul">${li(items.slice(4), 4)}</ul></details></div>` : ''}`,
+        heading: a => edText(x, s, 'heading', s.data.heading, 'h2', '', 'Heading', a),
+        items: a => renderBullets(s, x, s.data, 'items', a),
       })}</div>`;
     },
   },
@@ -152,7 +185,7 @@ const SECTIONS = {
     defaults: p => ({caption: p.name, alt: p.name + ' product art', style: 'product'}),
     render(s, x) {
       const hosted = usesHostedImage(s);
-      const visual = hosted ? hostedPicture(s, x) : s.data.style === 'product' ? art(x.p, true) : s.data.style === 'none' ? '' : '<div class="sp-grad"></div>';
+      const visual = renderPicture(s, x);
       return `<div class="sp-w"><figure class="sp-fig"${hosted ? '' : ` role="group" aria-label="${esc(s.data.alt || rtPlain(s.data.caption))}"`}>${renderOrderedParts(s, x, {
         picture: a => visual && a ? `<div${a}>${visual}</div>` : visual,
         caption: a => edText(x, s, 'caption', s.data.caption, 'figcaption', '', 'Caption', a),
@@ -236,12 +269,22 @@ function richFields(section) {
 }
 
 /* =========================== RENDERER =========================== */
-function sectionTone(st, pageDark) { const bg = SEC_BG[st.bg]; return bg && bg[2] ? bg[2] === 'dark' : pageDark; }
+// The tone a section's background asks for: true dark, false light, null = follows the page.
+function sectionBgTone(st, lightBrand) {
+  if (validHex(st.bgc)) return isDark(st.bgc);
+  if (st.bg === 'brand' && lightBrand) return false;
+  const bg = SEC_BG[st.bg];
+  return bg && bg[2] ? bg[2] === 'dark' : null;
+}
+function sectionTone(st, pageDark, lightBrand) { return sectionBgTone(st, lightBrand) ?? pageDark; }
 const pageFontKey = (key, fallback = 'sans') => Object.hasOwn(FONTS, key) ? key : fallback;
 function renderPage(doc, {edit = false, device = 'd', thumb = false, bridge = null, preview = false} = {}) {
   const th = doc.theme, L = layoutOf(doc), p = product(bridge ? bridge.productId : doc.product);
   const pair = pageFontKey(th.font), headingFont = FONTS[pageFontKey(th.headingFont, pair)][1], bodyFont = FONTS[pageFontKey(th.bodyFont, pair)][2];
-  const dark = isDark(th.bg);
+  // stored colours are re-checked on every render; anything malformed falls back to the default
+  const brand = parseHex(th.brand) ? th.brand : '#5c49cb', pageBg = parseHex(th.bg) ? th.bg : '#fbf8f3';
+  const brandInk = validHex(th.brandInk) && isDark(th.brandInk) ? th.brandInk : null;
+  const dark = isDark(parseHex(pageBg));
   const st = doc.mobile.checkoutAfter;
   const moved = st && st !== 'same' && doc.sections.some(s => s.id === st);
   const ck = !bridge && doc.sections.find(s => s.type === 'checkout');
@@ -252,16 +295,17 @@ function renderPage(doc, {edit = false, device = 'd', thumb = false, bridge = nu
     if (!pageAllowsSection(pageType, s.type)) return;
     let cls = (s.show.d ? '' : ' hide-d') + (s.show.m ? '' : ' hide-m');
     if (s.type === 'checkout' && moved) cls += ' hide-m';
-    const heroHeading = mainHeading && hasExplicitElements(s, pageType) ? 'h2' : 'h1';
-    if (s.type === 'hero' && ['d', 'm'].some(v => s.show[v] && renderedField(s, pageType, 'headline', v))) mainHeading = true;
-    const context = {p, doc, edit, device, thumb, bridge, preview, pageDark: dark, ckId: 'checkout', index: i, pageType, heroHeading};
+    const mainElement = !mainHeading && sectionElements(s, pageType).find(node => node.t === 'headline' &&
+      (node.extra || s.type === 'hero') && ['d', 'm'].some(v => s.show[v] && elementVisible(node, v)))?.id;
+    if (mainElement) mainHeading = true;
+    const context = {p, doc, edit, device, thumb, bridge, preview, pageDark: dark, lightBrand: !!brandInk, ckId: 'checkout', index: i, pageType, mainElement};
     out.push(wrapSec(s, cls, context));
     if (moved && s.id === st && ck) out.push(wrapSec(ck, ' only-m' + (ck.show.m ? '' : ' hide-m'), {...context, ckId: 'checkout-m', clone: true}));
   });
   const cls = ['sp', dark && 'sp-dark', 'sp-r-' + th.radius, doc.mobile.compactHero && 'sp-compact', 'sp-wid-' + L.width, 'sp-spc-' + L.spacing,
-    L.frame === 'boxed' && 'sp-boxed', L.frame === 'boxed' && L.border && 'sp-outlined', !L.dividers && 'sp-nodiv', edit && 'sp-edit sp-dev-' + device, thumb && 'sp-thumb'].filter(Boolean).join(' ');
-  const bd = LAYOUT.backdrop[L.backdrop] || LAYOUT.backdrop.sand;
-  const style = `--brand:${th.brand};--bg:${th.bg};--hf:${headingFont};--bf:${bodyFont};--sp-max:${(LAYOUT.width[L.width] || LAYOUT.width.standard)[1]}px;--sp-gap:${(LAYOUT.spacing[L.spacing] || LAYOUT.spacing.normal)[1]}px;--backdrop:${bd[1]}`;
+    L.frame === 'boxed' && 'sp-boxed', L.frame === 'boxed' && L.border && 'sp-outlined', !L.dividers && 'sp-nodiv', brandInk && 'sp-brand-light', edit && 'sp-edit sp-dev-' + device, thumb && 'sp-thumb'].filter(Boolean).join(' ');
+  const bd = validHex(L.backdrop) ? ['Custom', L.backdrop] : LAYOUT.backdrop[L.backdrop] || LAYOUT.backdrop.sand;
+  const style = `--brand:${brand};${brandInk ? `--sp-btn-ink:${brandInk};` : ''}--bg:${pageBg};--hf:${headingFont};--bf:${bodyFont};--sp-max:${(LAYOUT.width[L.width] || LAYOUT.width.standard)[1]}px;--sp-gap:${(LAYOUT.spacing[L.spacing] || LAYOUT.spacing.normal)[1]}px;--backdrop:${bd[1]}`;
   const legacyDisclosure = PAGE_TYPES[pageType].disclosure && !doc.disclosure && !edit && !preview;
   const disclosure = bridge ? `<aside class="af-disclosure${legacyDisclosure ? '' : ' af-disclosure-footer'}" aria-label="Affiliate disclosure"><div class="sp-w"><strong>Affiliate disclosure</strong> ${legacyDisclosure ? esc(bridgeDisclosureText(doc, bridge)) : `<span data-disclosure-text>${esc(bridgeDisclosureText(doc, bridge))}</span>`}</div></aside>` : '';
   return `<div class="${cls}" style="${esc(style)}">
@@ -271,25 +315,27 @@ function renderPage(doc, {edit = false, device = 'd', thumb = false, bridge = nu
   </div>`;
 }
 function wrapSec(s, cls, c) {
-  const reg = SECTIONS[s.type], sty = styleOf(s), tone = sectionTone(sty, c.pageDark);
-  const x = {p: c.p, doc: c.doc, edit: c.edit && !c.clone, device: c.device, thumb: c.thumb, bridge: c.bridge, preview: c.preview, dark: tone, ckId: c.ckId, pageType: c.pageType, heroHeading: c.heroHeading};
+  const reg = SECTIONS[s.type], sty = styleOf(s), tone = sectionTone(sty, c.pageDark, c.lightBrand);
+  const custom = validHex(sty.bgc) ? sty.bgc : null, paint = custom ? ` style="--sec-bg:${custom}"` : '';
+  const x = {p: c.p, doc: c.doc, edit: c.edit && !c.clone, device: c.device, thumb: c.thumb, bridge: c.bridge, preview: c.preview, dark: tone, ckId: c.ckId, pageType: c.pageType, mainElement: c.mainElement};
   let inner = reg.render(s, x);
   if (sty.box === 'card' || sty.border) inner = `<div class="sp-box${sty.box === 'card' ? ' sp-box-card' : ''}${sty.border ? ' sp-box-line' : ''}">${inner}</div>`;
-  cls += sty.bg ? ` sp-bg-${sty.bg}` : '';
-  if (SEC_BG[sty.bg]?.[2] && (SEC_BG[sty.bg][2] === 'dark') !== c.pageDark) cls += ' sp-tone-' + SEC_BG[sty.bg][2];
+  cls += custom ? ' sp-bg-custom' : Object.hasOwn(SEC_BG, sty.bg) ? ` sp-bg-${sty.bg}` : '';
+  if (sectionBgTone(sty, c.lightBrand) !== null && tone !== c.pageDark) cls += ' sp-tone-' + (tone ? 'dark' : 'light');
   if (sty.box === 'card') cls += ' sp-has-card';
   if (sty.pad !== 'm') cls += ' sp-pad-' + sty.pad;
   if (sty.align) cls += ' sp-al-' + sty.align;
-  if (!c.edit) return `<section class="sp-s sp-${s.type}${cls}">${inner}</section>`;
+  if (!c.edit) return `<section class="sp-s sp-${s.type}${cls}"${paint}>${inner}</section>`;
   const hidden = (c.device === 'm' && !s.show.m) || (c.device === 'd' && !s.show.d);
   const label = `${icon(reg.icon, 12)} ${reg.label}${c.clone ? ' · mobile position' : ''}${hidden ? ' · hidden on ' + (c.device === 'm' ? 'mobile' : 'desktop') : ''}`;
   const n = c.doc.sections.length, i = c.index;
   const tools = c.clone ? `<div class="sp-tools"><span class="sp-tl">${label}</span></div>` : `<div class="sp-tools" role="toolbar" aria-label="${esc(reg.label)} section">
       <span class="sp-tl">${label}</span>
       ${i ? `<button type="button" data-act="st-move" data-v="${s.id}:-1" title="Move up" aria-label="Move ${esc(reg.label)} up">${icon('up', 14)}</button>` : ''}${i < n - 1 ? `<button type="button" data-act="st-move" data-v="${s.id}:1" title="Move down" aria-label="Move ${esc(reg.label)} down">${icon('down', 14)}</button>` : ''}
+      ${s.type === 'bullets' && sectionElements(s, c.pageType).some(n => n.t === 'bullets') ? `<button type="button" class="sp-all" data-act="st-list-all" data-v="${s.id}" title="Format all bullets" aria-label="Format all bullets">${icon('check', 14)} All bullets</button>` : ''}
       <button type="button" data-act="st-dup" data-v="${s.id}" title="Duplicate" aria-label="Duplicate ${esc(reg.label)}">${icon('copy', 14)}</button><button type="button" data-act="st-del" data-v="${s.id}" title="Delete" aria-label="Delete ${esc(reg.label)}">${icon('trash', 14)}</button></div>`;
   const ins = c.clone ? '' : `<button type="button" class="sp-ins" data-act="st-ins" data-v="${i + 1}" title="Add a section here" aria-label="Add a section after ${esc(reg.label)}">${icon('plus', 14)}<span>Add section</span></button>`;
-  return `<section class="sp-s sp-${s.type}${cls} ${S.studio.sel === s.id ? 'sel' : ''} ${hidden ? 'is-hidden' : ''}" data-act="st-pick" data-v="${s.id}" data-sid="${s.id}">${tools}${inner}${ins}</section>`;
+  return `<section class="sp-s sp-${s.type}${cls} ${S.studio.sel === s.id ? 'sel' : ''} ${hidden ? 'is-hidden' : ''}" data-act="st-pick" data-v="${s.id}" data-sid="${s.id}"${paint}>${tools}${inner}${ins}</section>`;
 }
 
 /* =========================== DOCUMENTS & TEMPLATES =========================== */
@@ -395,6 +441,7 @@ const noteOnly = v => /^\[(?:Add|Write)\b[^\]]*\]$/.test(String(v).trim());   //
 // Labels of sections that still contain a template note (plain fields, list items and rich text alike).
 function templateNotes(doc, pageType = 'sales') {
   const has = v => typeof v === 'string' ? TEMPLATE_NOTE.test(v) : isRich(v) ? TEMPLATE_NOTE.test(rtPlain(v)) : !!v && typeof v === 'object' && Object.values(v).some(has);
-  return doc.sections.filter(s => Object.keys(s.data).some(k => ['d', 'm'].some(v => renderedField(s, pageType, k, v)) && has(s.data[k])))
+  return doc.sections.filter(s => Object.keys(s.data).some(k => k !== EXTRA_CONTENT && ['d', 'm'].some(v => renderedField(s, pageType, k, v)) && has(s.data[k])) ||
+    sectionElements(s, pageType).some(node => node.extra && ['d', 'm'].some(v => elementVisible(node, v)) && has(extraContent(s, node.id))))
     .map(s => SECTIONS[s.type]?.label || s.type);
 }

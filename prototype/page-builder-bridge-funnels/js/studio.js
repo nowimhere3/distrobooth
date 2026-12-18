@@ -177,6 +177,7 @@ function applyDraftStep(dir) {
   history.now = step;
   history.field = null;
   RTE.cur = null;
+  if (RTE.group && (RTE.group.sid !== step.section || RTE.group.id !== step.element)) RTE.group = null;
   RTE.hist = null;
   persistStudioDraft();
   studioRefresh();
@@ -277,10 +278,19 @@ function sectionsPanel(pg) {
       <button type="button" class="st-li-b" data-act="st-pick" data-v="${s.id}">${icon(reg.icon, 15)}<span><b>${reg.label}</b><small>${esc(sectionTitle(s))}</small></span></button>
       ${s.show.d && s.show.m ? '' : `<span class="st-hid">Hidden: ${[!s.show.d && 'desktop', !s.show.m && 'mobile'].filter(Boolean).join(', ')}</span>`}
       <span class="st-vis">${btn('st-vis', icon('monitor', 13), 'iconbtn ' + (s.show.d ? 'on' : ''), s.id + ':d', `title="${s.show.d ? 'Shown' : 'Hidden'} on desktop" aria-label="${reg.label}: ${s.show.d ? 'shown' : 'hidden'} on desktop" aria-pressed="${s.show.d}"`)}${btn('st-vis', icon('phone', 13), 'iconbtn ' + (s.show.m ? 'on' : ''), s.id + ':m', `title="${s.show.m ? 'Shown' : 'Hidden'} on mobile" aria-label="${reg.label}: ${s.show.m ? 'shown' : 'hidden'} on mobile" aria-pressed="${s.show.m}"`)}</span>
-      <span class="st-mv">${i ? btn('st-move', icon('up', 13), 'iconbtn', s.id + ':-1', `aria-label="Move ${reg.label} up"`) : '<i></i>'}${i < doc.sections.length - 1 ? btn('st-move', icon('down', 13), 'iconbtn', s.id + ':1', `aria-label="Move ${reg.label} down"`) : '<i></i>'}</span></li>`; }).join('')}</ol>
+      <span class="st-mv">${i ? btn('st-move', icon('up', 13), 'iconbtn', s.id + ':-1', `aria-label="Move ${reg.label} up"`) : '<i></i>'}${i < doc.sections.length - 1 ? btn('st-move', icon('down', 13), 'iconbtn', s.id + ':1', `aria-label="Move ${reg.label} down"`) : '<i></i>'}</span>${elementOutline(s, pg)}</li>`; }).join('')}</ol>
     <button type="button" class="st-addbtn" data-act="st-add-menu" aria-haspopup="menu">${icon('plus', 15)} Add section</button>
     <button type="button" class="st-ai" data-act="st-import">${icon('wand', 16)}<span><b>Import bullets</b><small>From your own AI assistant</small></span></button>
     <p class="fine">Click any text on the page to edit it. Drag sections here, or use the arrows. Hover a section on the page for move, duplicate and delete, and the + between sections to add one.</p>`;
+}
+function elementOutline(s, pg) {
+  const nodes = sectionElements(s, pg.type);
+  if (!nodes.length) return '';
+  const selected = selectedElement()?.id;
+  return `<ol class="st-elements" aria-label="Elements in ${esc(SECTIONS[s.type].label)}"${s.id === S.studio.sel ? '' : ' hidden'}>${nodes.map(node =>
+    `<li data-outline-element="${esc(node.id)}" draggable="true">
+      <button type="button" data-act="st-outline-element" data-v="${esc(s.id + ':' + node.id)}" aria-current="${s.id === S.studio.sel && node.id === selected}">${icon('grip', 12)}${esc(elementLabel(s, node))}</button>
+    </li>`).join('')}</ol>`;
 }
 function designPanel(pg) {
   const doc = pg.draft, th = doc.theme, L = layoutOf(doc);
@@ -288,14 +298,14 @@ function designPanel(pg) {
   return `<div class="st-grp"><b>Content width</b><div class="st-widths">${Object.entries(LAYOUT.width).map(([k, [l, px]]) => `<button type="button" data-act="st-lay" data-k="width" data-v="${k}" aria-pressed="${L.width === k}"><i class="wd wd-${k}" aria-hidden="true"><span></span></i><span>${l}<small>${px}px</small></span></button>`).join('')}</div>
       <small class="muted">How wide text and images may grow. The page stays centered on any screen.</small></div>
     <div class="st-grp"><b>Page frame</b>${seg('st-lay', 'frame', Object.entries(LAYOUT.frame).map(([k, [l]]) => [k, l]), L.frame)}
-      ${L.frame === 'boxed' ? `<div class="st-sub"><span class="muted sm">Backdrop</span><div class="swatches">${Object.entries(LAYOUT.backdrop).map(([k, [l, c]]) => `<button type="button" style="background:${c.replace('var(--brand)', th.brand)}" data-act="st-lay" data-k="backdrop" data-v="${k}" aria-pressed="${L.backdrop === k}" aria-label="${l} backdrop" title="${l}"></button>`).join('')}</div>
+      ${L.frame === 'boxed' ? `<div class="st-sub"><span class="muted sm">Backdrop</span><div class="swatches">${Object.entries(LAYOUT.backdrop).map(([k, [l, c]]) => `<button type="button" style="background:${c.replace('var(--brand)', th.brand)}" data-act="st-lay" data-k="backdrop" data-v="${k}" aria-pressed="${L.backdrop === k}" aria-label="${l} backdrop" title="${l}"></button>`).join('')}${pickerButton('backdrop', 'Custom backdrop color', validHex(L.backdrop))}</div>
         <div class="checks">${toggle('st-lay-t', L.border, 'Outline around the page', 'border')}</div></div>` : ''}</div>
     <div class="st-grp"><b>Space between sections</b>${seg('st-lay', 'spacing', Object.entries(LAYOUT.spacing).map(([k, [l]]) => [k, l]), L.spacing)}
       <div class="checks">${toggle('st-lay-t', L.dividers, 'Thin divider lines between sections', 'dividers')}</div></div>
     <div class="st-grp"><b>Buttons & corners</b>${seg('st-theme', 'radius', [['round', 'Round'], ['soft', 'Soft'], ['square', 'Square']], th.radius)}</div>
     ${pageFontControls(th)}
-    <div class="st-grp"><b>Brand color</b><div class="swatches">${BRANDS.map(c => `<button type="button" style="background:${c}" data-act="st-theme" data-k="brand" data-v="${c}" aria-pressed="${th.brand === c}" aria-label="Brand ${c}"></button>`).join('')}<label class="swc" title="Custom color"><input type="color" value="${esc(th.brand)}" data-on="st-color" data-k="brand" aria-label="Custom brand color"></label></div></div>
-    <div class="st-grp"><b>Page background</b><div class="bgs">${BGS.map(([c, l]) => `<button type="button" data-act="st-theme" data-k="bg" data-v="${c}" aria-pressed="${th.bg === c}"><i style="background:${c}"></i>${l}</button>`).join('')}</div></div>
+    <div class="st-grp"><b>Brand color</b><div class="swatches">${BRANDS.map(c => `<button type="button" style="background:${c}" data-act="st-theme" data-k="brand" data-v="${c}" aria-pressed="${th.brand === c}" aria-label="Brand ${c}"></button>`).join('')}${pickerButton('brand', 'Custom brand color', !BRANDS.includes(th.brand))}</div></div>
+    <div class="st-grp"><b>Page background</b><div class="bgs">${BGS.map(([c, l]) => `<button type="button" data-act="st-theme" data-k="bg" data-v="${c}" aria-pressed="${th.bg === c}"><i style="background:${c}"></i>${l}</button>`).join('')}<button type="button" data-act="st-color-pick" data-k="bg" aria-haspopup="dialog" aria-pressed="${!BGS.some(([c]) => c === th.bg)}"><i style="background:${esc(parseHex(th.bg) || '#fbf8f3')}"></i>Custom…</button></div></div>
     <p class="fine">System fonts only: pages load fast and nothing is fetched from font services. Each section can also have its own background, padding and shape in its Style tab.</p>`;
 }
 function pageFontControls(theme) {
@@ -342,32 +352,55 @@ function rightPanel() {
   return `<div class="ins-h">${icon(reg.icon, 16)}<span class="grow"><b>${reg.label}</b><small>${esc(reg.desc)}</small></span>${btn('st-dup', icon('copy', 14), 'iconbtn', s.id, `title="Duplicate section" aria-label="Duplicate ${reg.label}"`)}${btn('st-del', icon('trash', 14), 'iconbtn', s.id, `title="Delete section" aria-label="Delete ${reg.label}"`)}</div>
     <div class="ins-vis"><span class="muted sm">Show on</span>${toggle('st-vis', s.show.d, 'Desktop', s.id + ':d')}${toggle('st-vis', s.show.m, 'Mobile', s.id + ':m')}</div>
     <div class="tabs sm ins-tabs" role="tablist">${[['content', 'Content'], ['style', 'Style']].map(([k, l]) => `<button type="button" role="tab" data-act="st-itab" data-v="${k}" aria-selected="${tab === k}">${l}</button>`).join('')}</div>
-    <div class="ins-body">${tab === 'style' ? styleFields(s) : inspectorFields(s, reg).map(f => insField(s, f)).join('')}
+    <div class="ins-body">${tab === 'style' ? styleFields(s) : (canAddElement(s) ? elementMenuButton('st-element-add-menu', 'Add element', 'end') : '') + inspectorFields(s, reg).map(f => insField(s, f)).join('')}
       ${hasExplicitElements(s, curPage().type) ? restoreLayoutButton() : ''}</div>`;
 }
 function restoreLayoutButton() {
   return btn('st-restore-layout', 'Restore original layout', 'b-ghost b-sm', '', 'title="Restore the order of remaining elements. Removed elements stay removed."');
 }
+const canAddElement = s => validElements(s, curPage().type) && allowedElementTypes(s, curPage().type).length > 0;
+const elementMenuButton = (act, label, value = '') => btn(act, label, 'b-ghost b-sm', value, 'aria-haspopup="menu"');
 function elementPanel(s, node) {
   const pg = curPage(), nodes = sectionElements(s, pg.type), label = elementLabel(s, node);
   const index = nodes.findIndex(n => n.id === node.id);
-  const fields = inspectorFields(s, SECTIONS[s.type], node);
+  const fields = node.extra ? extraInspectorFields(s, node) : inspectorFields(s, SECTIONS[s.type], node).map(f => insField(s, f)).join('');
   return `<nav class="st-element-crumb" aria-label="Selection">${btn('st-parent-section', esc(SECTIONS[s.type].label), 'b-ghost b-sm')}<span aria-hidden="true">›</span><b>${esc(label)}</b></nav>
     <div class="ins-body">
       <div class="st-element-tools" role="group" aria-label="Element actions">
         ${btn('st-element-move', icon('up', 14) + ' Up', 'b-ghost b-sm', '-1', index === 0 ? 'disabled' : '')}
         ${btn('st-element-move', icon('down', 14) + ' Down', 'b-ghost b-sm', '1', index === nodes.length - 1 ? 'disabled' : '')}
+        ${btn('st-element-duplicate', 'Duplicate', 'b-ghost b-sm')}
+        ${elementMenuButton('st-element-replace-menu', 'Replace')}
+        ${elementMoveTargets(pg, s, node).length ? elementMenuButton('st-element-transfer-menu', 'Move to section') : ''}
         ${btn('st-element-remove', icon('trash', 14) + ' Remove', 'b-ghost b-sm')}
       </div>
-      ${fields.map(f => insField(s, f)).join('')}
+      <div class="st-element-tools" role="group" aria-label="Insert an element">
+        ${elementMenuButton('st-element-add-menu', 'Add before', 'before')}
+        ${elementMenuButton('st-element-add-menu', 'Add after', 'after')}
+      </div>
+      ${node.t === 'bullets' ? btn('st-list-all', icon('check', 14) + ' Format all bullets', 'b-soft b-sm', s.id + ':' + node.id) : ''}
+      ${fields}
       ${hasExplicitElements(s, pg.type) ? restoreLayoutButton() : ''}
     </div>`;
+}
+function extraInspectorFields(s, node) {
+  const path = key => extraField(node.id, key), {t} = node;
+  const label = ELEMENTS[t].label;
+  if (t === 'picture') {
+    const field = SECTIONS.image.fields.find(f => f.k === 'style');
+    return insField(s, field, path('style')) + imageMediaFields(s, extraField(node.id) + '.');
+  }
+  if (t === 'bullets') return insField(s, SECTIONS.bullets.fields.find(f => f.k === 'items'), path('items'));
+  const kind = ELEMENTS[t].profile === 'body' ? 'rich' : t === 'headline' ? 'para' : 'text';
+  const hint = t === 'price' ? 'Checkout uses the product’s price.' : t === 'button' ?
+    (bridgePage(curPage()) ? 'Opens the vendor’s approved product page.' : 'Opens checkout on this page.') : '';
+  return insField(s, {kind, label, hint}, path('text'));
 }
 function inspectorFields(s, reg, node = null) {
   const pg = curPage();
   if (!pageAllowsSection(pg.type, s.type)) return [];
   const slots = node ? [node] : sectionElements(s, pg.type);
-  const keys = new Set(slots.flatMap(n => slotFor(s, n.id)?.keys || []));
+  const keys = new Set(slots.flatMap(n => n.extra ? [] : slotFor(s, n.id)?.keys || []));
   const fields = node || hasExplicitElements(s, pg.type) ? reg.fields.filter(f =>
     keys.has(f.k) || (f.kind === 'image-media' && (keys.has('art') || keys.has('style'))) ||
     (f.kind === 'import' && keys.has('items')) || (!node && s.type === 'hero' && f.k === 'align')) : reg.fields;
@@ -387,7 +420,7 @@ function insField(s, f, path = f.k) {
     case 'rich': return `<div class="fld"><span>${esc(f.label)} ${isRich(val) ? '<em class="ins-tag">Formatted</em>' : ''}</span><button type="button" class="ins-rich" data-act="st-focus" data-v="${esc(s.id + ':' + path)}"><span class="ins-rich-prev">${esc(rtPlain(val).slice(0, 240)) || '<i>Empty</i>'}</span><small>${icon('edit', 12)} Edit and format on the page</small></button></div>`;
     case 'list': {
       const items = val || [];
-      return `<div class="fld ins-list"><span>${esc(f.label)} <small class="muted">${items.length}</small></span><ol class="ins-items">${items.map((it, i) => `<li><div class="ins-item-h"><b>${esc(f.item)} ${i + 1}</b><span class="grow"></span>${i ? btn('st-item', icon('up', 12), 'iconbtn', `${path}:${i}:up`, `aria-label="Move ${esc(f.item)} ${i + 1} up"`) : ''}${i < items.length - 1 ? btn('st-item', icon('down', 12), 'iconbtn', `${path}:${i}:down`, `aria-label="Move ${esc(f.item)} ${i + 1} down"`) : ''}${btn('st-item', icon('trash', 12), 'iconbtn', `${path}:${i}:del`, `aria-label="Remove ${esc(f.item)} ${i + 1}"`)}</div>
+      return `<div class="fld ins-list"><span>${esc(f.label)} <small class="muted">${items.length}</small></span><ol class="ins-items">${items.map((it, i) => `<li><div class="ins-item-h"><b>${esc(f.item)} ${i + 1}</b><span class="grow"></span>${i ? btn('st-item', icon('up', 12), 'iconbtn', `${path}:${i}:up`, `aria-label="Move ${esc(f.item)} ${i + 1} up"`) : ''}${i < items.length - 1 ? btn('st-item', icon('down', 12), 'iconbtn', `${path}:${i}:down`, `aria-label="Move ${esc(f.item)} ${i + 1} down"`) : ''}${f.item === 'Bullet' && items.length < (f.max || 99) ? btn('st-item', icon('copy', 12), 'iconbtn', `${path}:${i}:copy`, `aria-label="Duplicate Bullet ${i + 1}"`) : ''}${btn('st-item', icon('trash', 12), 'iconbtn', `${path}:${i}:del`, `aria-label="Remove ${esc(f.item)} ${i + 1}"`)}</div>
         ${f.sub ? f.sub.map(sf => insField(s, sf, `${path}.${i}.${sf.k}`)).join('') : `<input value="${esc(rtPlain(it))}" data-on="st-f" data-k="${esc(path + '.' + i)}" aria-label="${esc(f.item)} ${i + 1}">`}</li>`).join('')}</ol>
         ${items.length < (f.max || 99) ? `<button type="button" class="btn b-ghost b-sm" data-act="st-item-add" data-v="${esc(path)}">${icon('plus', 14)} Add ${esc(f.item.toLowerCase())}</button>` : ''}</div>`;
     }
@@ -408,8 +441,8 @@ function studioMediaMessage(s) {
   }
   return hostedImageUrl(s.data.src) ? 'The image host may block use on other sites.' : 'Enter a secure HTTPS image URL.';
 }
-function mediaUrlField(s, key, label) {
-  return `<label class="fld"><span>${label}</span><input type="url" data-on="st-media-url" data-k="${key}" aria-describedby="st-media-message" value="${esc(s.data[key] ?? '')}" placeholder="https://…"></label>
+function mediaUrlField(s, key, label, path = key) {
+  return `<label class="fld"><span>${label}</span><input type="url" data-on="st-media-url" data-k="${esc(path)}" aria-describedby="st-media-message" value="${esc(s.data[key] ?? '')}" placeholder="https://…"></label>
     <p class="fine" id="st-media-message" aria-live="polite">${esc(studioMediaMessage(s))}</p>`;
 }
 function videoMediaFields(s) {
@@ -418,21 +451,27 @@ function videoMediaFields(s) {
     <p class="fine">With autoplay on, visitors may contact the video provider without pressing Play.</p>
     <div class="row-a media-actions">${btn('st-test-video', 'Test video', 'b-soft b-sm', s.id, parseVideo(s.data.url).error ? 'disabled' : '')}${btn('st-replace-media', 'Replace video', 'b-ghost b-sm', 'url')}${btn('st-remove-media', 'Remove video', 'b-ghost b-sm')}</div>`;
 }
-function imageMediaFields(s) {
+function imageMediaFields(s, prefix = '') {
+  const media = prefix ? {type: 'image', data: getPath(s.data, prefix.slice(0, -1))} : s;
   const alt = {k: 'alt', kind: 'text', label: 'Alternative text'};
-  if (!usesHostedImage(s)) return s.type === 'image' && s.data.style !== 'none' ? insField(s, alt) : '';
+  if (!usesHostedImage(media)) return media.type === 'image' && media.data.style !== 'none' ? insField(s, alt, prefix + 'alt') : '';
   const size = {k: 'imageSize', kind: 'select', label: 'Image width', options: [['full', 'Full'], ['large', 'Large'], ['medium', 'Medium'], ['small', 'Small']]};
   const align = {k: 'imageAlign', kind: 'select', label: 'Image alignment', options: [['center', 'Center'], ['left', 'Left'], ['right', 'Right']]};
-  return `${mediaUrlField(s, 'src', 'Image URL')}
-    <div class="checks">${toggle('st-media-toggle', s.data.decorative === true, 'Decorative image', 'decorative')}</div>
-    ${s.data.decorative === true ? '' : insField(s, alt)}${insField(s, size)}${insField(s, align)}
-    <div class="row-a media-actions">${btn('st-replace-media', 'Replace image', 'b-soft b-sm', 'src')}${btn('st-remove-media', 'Remove image', 'b-ghost b-sm')}</div>`;
+  return `${mediaUrlField(media, 'src', 'Image URL', prefix + 'src')}
+    <div class="checks">${toggle('st-media-toggle', media.data.decorative === true, 'Decorative image', 'decorative')}</div>
+    ${media.data.decorative === true ? '' : insField(s, alt, prefix + 'alt')}${insField(s, size, prefix + 'imageSize')}${insField(s, align, prefix + 'imageAlign')}
+    <div class="row-a media-actions">${btn('st-replace-media', 'Replace image', 'b-soft b-sm', prefix + 'src')}${btn('st-remove-media', 'Remove image', 'b-ghost b-sm')}</div>`;
+}
+function selectedMedia() {
+  const s = SEL(), node = selectedElement();
+  if (s && node?.extra && node.t === 'picture') return {media: {type: 'image', data: extraContent(s, node.id)}, prefix: extraField(node.id) + '.'};
+  return {media: s, prefix: ''};
 }
 function styleFields(s) {
   const sty = styleOf(s), noDark = s.type === 'checkout';
   const seg = (k, opts) => `<div class="seg seg-txt">${opts.map(([v, l]) => `<button type="button" data-act="st-sty" data-k="${k}" data-v="${v}" aria-pressed="${sty[k] === v}">${l}</button>`).join('')}</div>`;
   const bgs = [['', 'Page', 'var(--pg-swatch)'], ...Object.entries(SEC_BG).filter(([, v]) => !(noDark && v[2] === 'dark')).map(([k, [l, c]]) => [k, l, c.replace('var(--brand)', 'var(--pbrand)').replace('var(--tint-base)', '#ffffff')])];
-  return `<div class="st-grp"><b>Background</b><div class="sec-bgs">${bgs.map(([k, l, c]) => `<button type="button" data-act="st-sty" data-k="bg" data-v="${k}" aria-pressed="${sty.bg === k}" title="${l}"><i style="background:${c}"></i><span>${l}</span></button>`).join('')}</div></div>
+  return `<div class="st-grp"><b>Background</b><div class="sec-bgs">${bgs.map(([k, l, c]) => `<button type="button" data-act="st-sty" data-k="bg" data-v="${k}" aria-pressed="${!sty.bgc && sty.bg === k}" title="${l}"><i style="background:${c}"></i><span>${l}</span></button>`).join('')}<button type="button" data-act="st-color-pick" data-k="sectionBg" aria-haspopup="dialog" aria-pressed="${validHex(sty.bgc)}" title="Custom color"><i ${validHex(sty.bgc) ? `style="background:${sty.bgc}"` : 'class="swc-btn"'}></i><span>Custom</span></button></div></div>
     <div class="st-grp"><b>Shape</b>${seg('box', [['flat', 'Full-width band'], ['card', 'Card']])}<small class="muted">A card sits inside the content width with rounded corners.</small></div>
     <div class="checks">${toggle('st-sty-t', sty.border, 'Outline', 'border')}</div>
     <div class="st-grp"><b>Padding</b>${seg('pad', Object.entries(SEC_PAD))}</div>
@@ -468,7 +507,15 @@ function syncChrome() {
 // soft selection: canvas and outline classes + inspector, without re-rendering the canvas (keeps the text cursor)
 function syncElementOutline() {
   const node = selectedElement();
+  $$('.st-vp .list-selected').forEach(el => el.classList.remove('list-selected'));
+  if (RTE.group?.valid()) listElements(RTE.group.sid, RTE.group.id).forEach(el => el.classList.add('list-selected'));
   $$('.st-vp .element-selected').forEach(el => el.classList.remove('element-selected'));
+  $$('.st-list .st-elements').forEach(outline => {
+    outline.hidden = outline.closest('.st-li').dataset.sid !== S.studio.sel;
+    outline.querySelectorAll('[data-outline-element] button').forEach(b => {
+      b.setAttribute('aria-current', String(!outline.hidden && b.parentElement.dataset.outlineElement === node?.id));
+    });
+  });
   if (!node) return;
   const section = canvasSection(S.studio.sel);
   if (section) $$('[data-element]', section).forEach(el => el.classList.toggle('element-selected', el.dataset.element === node.id));
@@ -477,6 +524,7 @@ function selectSection(id, {scroll = false, element = null} = {}) {
   const pg = curPage();
   if (!pg?.draft.sections.some(s => s.id === id)) return;
   S.studio.sel = id;
+  if (RTE.group) { RTE.group = null; rteToolbar(); }
   setElementSelection(pg, element);
   const h = getDraftHistory(pg);
   Object.assign(h.now, selectionState());
@@ -493,7 +541,9 @@ function selectSection(id, {scroll = false, element = null} = {}) {
 function canvasSection(id) { const all = $$(`.st-vp .sp-s[data-sid="${id}"]`); return all.find(x => x.getClientRects().length) || all[0]; }
 function scrollToSel() {
   requestAnimationFrame(() => {
-    const sc = $('.st-scroll'), el = canvasSection(S.studio.sel); if (!sc || !el) return;
+    const sc = $('.st-scroll'), section = canvasSection(S.studio.sel); if (!sc || !section) return;
+    const id = selectedElement()?.id;
+    const el = (id && $$('[data-element]', section).find(n => n.dataset.element === id && n.getClientRects().length)) || section;
     const top = el.getBoundingClientRect().top - sc.getBoundingClientRect().top + sc.scrollTop - 24;
     sc.scrollTo({top: Math.max(0, top), behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth'});
   });
@@ -559,7 +609,8 @@ function setStudioText(s, key, value) {
   setPath(s.data, key, value);
 }
 function updateLineEditor(el, value) {
-  el.innerHTML = rtLineHTML(value);
+  el.innerHTML = rtLineHTML(value, {edit: true, inherit: RTE.inherit(el)});
+  syncListItem(el, value);
   const align = rtLineAlign(value);
   if (align) el.dataset.rtAlign = align;
   else delete el.dataset.rtAlign;
@@ -578,11 +629,12 @@ ON.change['st-fsel'] = el => {
   const s = SEL(); if (!s) return;
   const k = el.dataset.k;
   setPath(s.data, k, el.value); saveStudio(); refreshCanvas();
-  if ((s.type === 'hero' && k === 'art') || (s.type === 'image' && k === 'style')) refreshPanels({left: false});
+  if ((s.type === 'hero' && k === 'art') || (s.type === 'image' && k === 'style') || (k.startsWith(EXTRA_CONTENT + '.') && k.endsWith('.style'))) refreshPanels({left: false});
   else syncChrome();
 };
 ON.input['st-media-url'] = el => {
-  const s = SEL(), k = el.dataset.k;
+  const {media: s, prefix} = selectedMedia(), k = el.dataset.k.slice(prefix.length);
+  if (!el.dataset.k.startsWith(prefix)) return;
   if (!s || !(s.type === 'video' ? k === 'url' : usesHostedImage(s) && k === 'src')) return;
   s.data[k] = el.value.trim(); saveStudio(el); syncChrome();
   const message = $('#st-media-message');
@@ -596,6 +648,7 @@ RTE.commit = (el, doc, typing) => {
   const s = secById(el.dataset.ed); if (!s) return;
   const key = el.dataset.k, line = el.hasAttribute('data-rt-line'), value = line ? rtLineCompact(doc) : rtCompact(doc);
   setStudioText(s, key, value); saveStudio(typing ? el : null);
+  if (line) syncListItem(el, value);
   $$(`.st-vp [data-ed="${s.id}"][data-k="${key}"]`).forEach(copy => {
     if (copy === el) return;
     if (line) updateLineEditor(copy, value);
@@ -609,7 +662,127 @@ RTE.commit = (el, doc, typing) => {
   }
   syncChrome();
 };
-ON.input['st-color'] = el => { PAGE().theme[el.dataset.k] = el.value; saveStudio(el); refreshCanvas(); syncChrome(); };
+/* ---------- document colours through the universal picker ---------- */
+const pickerButton = (kind, label, pressed) => `<button type="button" class="swc swc-btn" data-act="st-color-pick" data-k="${kind}" aria-haspopup="dialog" aria-pressed="${pressed}" aria-label="${label}" title="${label}"></button>`;
+// A light brand colour stores dark button text with it; white (the original look) stores nothing.
+function setBrand(doc, value) {
+  doc.theme.brand = value;
+  const ink = validHex(value) ? readableInk(value) : INK_LIGHT;
+  if (ink === INK_LIGHT) delete doc.theme.brandInk; else doc.theme.brandInk = ink;
+}
+// Everything the picker needs for one colour property. Setters read pg.draft at call time.
+function colorTarget(kind, pg, sid) {
+  const doc = () => pg.draft, brand = parseHex(doc().theme.brand) || '#5c49cb', pageBg = parseHex(doc().theme.bg) || '#fbf8f3';
+  const withText = hex => ({ratio: contrastRatio(hex, isDark(hex) ? '#f4f3f8' : INK_DARK), note: 'with page text'});
+  if (kind === 'brand') return {
+    set: v => setBrand(doc(), v),
+    ui: {title: 'Brand color', value: doc().theme.brand, presets: BRANDS.map(c => ({value: c, label: 'Brand ' + c, css: c})),
+      contrast: hex => ({ratio: contrastRatio(hex, pageBg), min: 3, note: `against the page · ${readableInk(hex) === INK_LIGHT ? 'white' : 'dark'} button text`})},
+  };
+  if (kind === 'bg') return {
+    set: v => { doc().theme.bg = v; },
+    ui: {title: 'Page background', value: doc().theme.bg, presets: BGS.map(([c, l]) => ({value: c, label: l, css: c})), contrast: withText},
+  };
+  if (kind === 'backdrop') {
+    const value = layoutOf(doc()).backdrop;
+    return {
+      set: v => setOpt(doc(), 'layout', 'backdrop', v || LAYOUT_DEFAULT.backdrop, LAYOUT_DEFAULT),
+      ui: {title: 'Backdrop', value, presets: Object.entries(LAYOUT.backdrop).map(([k, [label, css]]) => ({value: k, label, css: css.replace('var(--brand)', brand)})),
+        resolve: v => v === 'tint' ? mixHex(brand, '#ffffff', 0.16) : LAYOUT.backdrop[v]?.[1]},
+    };
+  }
+  const section = () => doc().sections.find(s => s.id === sid), s = section();
+  if (kind !== 'sectionBg' || !s) return null;
+  const sty = styleOf(s), lightOnly = s.type === 'checkout';
+  const css = v => v === 'brand' ? brand : v === 'tint' ? mixHex(brand, '#ffffff', 0.1) : SEC_BG[v]?.[1];
+  return {
+    set: v => {
+      setOpt(section(), 'style', 'bg', validHex(v) ? '' : v, STYLE_DEFAULT);
+      setOpt(section(), 'style', 'bgc', validHex(v) ? v : '', STYLE_DEFAULT);
+    },
+    ui: {title: 'Section background', value: validHex(sty.bgc) ? sty.bgc : sty.bg, inherit: {label: 'Page background'},
+      presets: Object.entries(SEC_BG).filter(([, v]) => !(lightOnly && v[2] === 'dark')).map(([k, [label]]) => ({value: k, label, css: css(k)})),
+      resolve: v => css(v) || pageBg, contrast: withText,
+      validate: hex => lightOnly && isDark(hex) ? 'The checkout needs a light background.' : null},
+  };
+}
+
+// Preset and added lists both inherit one style from their data record.
+function bulletTarget(sid, id = 'items') {
+  const pg = curPage(), s = pg?.draft.sections.find(x => x.id === sid);
+  const node = s && elementById(s, pg.type, id);
+  if (node?.t !== 'bullets') return null;
+  return {data: node.extra ? extraContent(s, id) : s.data, path: node.extra ? extraField(id, 'items') : 'items'};
+}
+function listElements(sid, id) {
+  const section = canvasSection(sid);
+  return section ? $$('.sp-bul', section).filter(list => list.closest('[data-element]')?.dataset.element === id) : [];
+}
+function bulletField(sid, key) {
+  const match = /^(?:elements\.([a-zA-Z0-9_-]+)\.)?items\.(\d+)$/.exec(key);
+  const target = match && bulletTarget(sid, match[1] || 'items');
+  return target ? {...target, index: Number(match[2])} : null;
+}
+function listGroup(sid, id) {
+  const pid = curPage().id;
+  const data = () => curPage()?.id === pid ? bulletTarget(sid, id)?.data : null;
+  const paint = outside => { if (outside) afterPointer(refreshCanvas); else refreshCanvas(); syncChrome(); };
+  const editable = () => canEditPage(studioActor(), curPage()) && data();
+  return {
+    sid, id,
+    valid: () => !!$('.studio') && !!data(),
+    element: () => listElements(sid, id).flatMap(list => $$('li > span', list)).find(x => x.getClientRects().length) || $('.st-vp .sp'),
+    get: () => cleanListStyle(data()?.listStyle),
+    snapshot: () => JSON.stringify(data()?.listStyle || null),
+    restore: json => {
+      const current = editable(); if (!current || json === null) return;
+      const value = JSON.parse(json);
+      if (value) current.listStyle = value; else delete current.listStyle;
+      paint();
+    },
+    update: (fn, {preview = false, outside = false} = {}) => {
+      const current = editable(); if (!current) return;
+      const style = cleanListStyle(current.listStyle);
+      fn(style);
+      const clean = cleanListStyle(style);
+      if (Object.keys(clean).length) current.listStyle = clean; else delete current.listStyle;
+      if (!preview) saveStudio();
+      paint(outside);
+    },
+    // Clear formatting on the whole list removes the list style and every bullet's own formatting. Words stay.
+    clear: () => {
+      const current = editable(); if (!current) return;
+      delete current.listStyle;
+      current.items = (current.items || []).map(v => isRich(v) ? rtPlain(v) : v);
+      saveStudio();
+      paint();
+    },
+  };
+}
+function selectBulletList(sid, id = 'items') {
+  if (!bulletTarget(sid, id)) return;
+  selectSection(sid, {element: id});
+  rteTypingFlush(RTE.cur);
+  document.activeElement?.blur?.();
+  getSelection().removeAllRanges();
+  RTE.cur = null;
+  RTE.group = listGroup(sid, id);
+  syncElementOutline();
+  rteToolbar();
+}
+RTE.inherit = ed => {
+  const target = bulletField(ed.dataset.ed, ed.dataset.k);
+  return target ? cleanListStyle(target.data.listStyle) : null;
+};
+// a list-aligned item follows its own alignment first, so its marker moves with its text
+function syncListItem(el, value) {
+  const li = el.closest('.sp-bul li[data-align]');
+  if (li) li.dataset.align = rtLineAlign(value) || RTE.inherit(el)?.align || 'left';
+}
+// pressing beside the text of a bullet selects the list; keep the browser from dropping a caret into a neighbour
+document.addEventListener('mousedown', e => {
+  if (e.target.closest?.('.st-vp .sp-bul') && !e.target.closest('[data-ed]')) e.preventDefault();
+});
 ON.change['st-page'] = el => {
   const pg = pageById(el.value);
   if (!canEditPage(studioActor(), pg)) return;
@@ -643,18 +816,22 @@ ON.input['st-disclosure'] = el => {
 
 // Enter in a bullet adds the next bullet; Backspace in an empty bullet removes it
 ACT['st-ed-enter'] = el => {
-  const s = secById(el.dataset.ed), m = el.dataset.k.match(/^items\.(\d+)$/);
-  if (s?.type === 'bullets' && m) { const i = +m[1]; s.data.items.splice(i + 1, 0, ''); saveStudio(); S.studio.focus = {sid: s.id, k: 'items.' + (i + 1)}; studioRefresh({left: false}); return; }
+  const target = bulletField(el.dataset.ed, el.dataset.k);
+  if (target) {
+    target.data.items.splice(target.index + 1, 0, '');
+    saveStudio(); S.studio.focus = {sid: el.dataset.ed, k: target.path + '.' + (target.index + 1)};
+    studioRefresh({left: false}); return;
+  }
   el.blur();
 };
 document.addEventListener('keydown', e => {
   if (e.key !== 'Backspace') return;
   const el = e.target.closest?.('.st-vp [data-ed][data-rt-line][contenteditable]'); if (!el || el.textContent !== '') return;
-  const s = secById(el.dataset.ed), m = el.dataset.k.match(/^items\.(\d+)$/);
-  if (s?.type !== 'bullets' || !m) return;
+  const target = bulletField(el.dataset.ed, el.dataset.k);
+  if (!target) return;
   e.preventDefault();
-  const i = +m[1]; s.data.items.splice(i, 1); saveStudio();
-  S.studio.focus = s.data.items.length ? {sid: s.id, k: 'items.' + Math.max(0, i - 1)} : null;
+  target.data.items.splice(target.index, 1); saveStudio();
+  S.studio.focus = target.data.items.length ? {sid: el.dataset.ed, k: target.path + '.' + Math.max(0, target.index - 1)} : null;
   studioRefresh({left: false});
 });
 
@@ -677,10 +854,30 @@ function editStudioElement(action, dir) {
   const s = SEL();
   const changed = action === 'remove' ? removeSectionElement(s, pg.type, node.id) : moveSectionElement(s, pg.type, node.id, dir);
   if (!changed) return;
-  if (action === 'remove') setElementSelection(pg, null);
+  finishElementEdit(pg, s, action === 'remove' ? null : node);
+  if (action === 'remove') toastUndo(elementLabel(s, node) + ' removed');
+}
+function finishElementEdit(pg, section, node) {
+  S.studio.sel = section.id;
+  S.studio.focus = null;
+  setElementSelection(pg, node?.id);
+  RTE.cur = RTE.saved = RTE.hist = RTE.group = null;
   saveStudio();
   studioRefresh();
-  if (action === 'remove') toastUndo(elementLabel(s, node) + ' removed');
+}
+const elementMoveTargets = (pg, source, node) => pg.draft.sections.filter(target => elementMoveAllowed(source, target, pg.type, node));
+const studioProduct = pg => product(bridgePage(pg) ? pg.productId : pg.draft.product);
+const elementTypeItem = (act, type, value) => popItem(act, value,
+  `${icon(ELEMENTS[type].icon, 15)}<span>${esc(ELEMENTS[type].label)}</span>`, '', 'pop-sec');
+let replacePending = null;
+function applyElementReplacement(pg, s, id, type, confirmed) {
+  const result = replaceSectionElement(s, pg.type, id, type, studioProduct(pg), confirmed);
+  if (result.node) { finishElementEdit(pg, s, result.node); return; }
+  if (!result.warning) return;
+  replacePending = {page: pg.id, section: s.id, id, type, draft: JSON.stringify(pg.draft)};
+  openModal('Replace element?', `<p>${esc(result.warning)}</p>`, {
+    foot: btn('close-modal', 'Cancel', 'b-ghost') + btn('st-element-replace-confirm', 'Replace element', 'b-primary'),
+  });
 }
 document.addEventListener('focusin', e => {
   const el = e.target.closest?.('.st-vp [data-element]'), section = el?.closest('[data-sid]');
@@ -708,11 +905,38 @@ document.addEventListener('keydown', e => {
 Object.assign(ACT, {
   'st-pick': (el, event) => {
     const inCanvas = !!el.closest('.st-vp');
+    if (inCanvas && event?.target.closest('.sp-bul') && !event.target.closest('[data-ed]')) {
+      selectBulletList(el.dataset.v, event.target.closest('[data-element]')?.dataset.element || 'items'); return;
+    }
     const id = inCanvas ? event?.target.closest('[data-element]')?.dataset.element : undefined;
     if (S.studio.sel === el.dataset.v && selectedElement()?.id === id) { if (!inCanvas) scrollToSel(); return; }
     selectSection(el.dataset.v, {scroll: !inCanvas, element: id});
   },
   'st-parent-section': () => selectSection(S.studio.sel),
+  'st-outline-element': el => {
+    const [sid, id] = el.dataset.v.split(':');
+    selectSection(sid, {element: id, scroll: true});
+  },
+  'st-list-all': el => selectBulletList(...el.dataset.v.split(':')),
+  'st-color-pick': el => {
+    const pg = curPage();
+    if (!canEditPage(studioActor(), pg)) return;
+    const target = colorTarget(el.dataset.k, pg, S.studio.sel);
+    if (!target) return;
+    const before = JSON.stringify(pg.draft), live = () => curPage()?.id === pg.id && !!$('.studio');
+    let frame = 0;
+    openColorPicker(el, {...target.ui,
+      // the draft changes in memory only, so a whole drag becomes one saved step
+      preview: v => { target.set(v); cancelAnimationFrame(frame); frame = requestAnimationFrame(() => { if (live()) refreshCanvas(); }); },
+      commit: v => {
+        cancelAnimationFrame(frame);
+        if (!live() || !canEditPage(studioActor(), pg)) return;
+        target.set(v); saveStudio(); syncChrome();
+        afterPointer(() => { if (live()) studioRefresh(); });
+      },
+      cancel: () => { cancelAnimationFrame(frame); pg.draft = JSON.parse(before); if (live()) studioRefresh(); },
+    });
+  },
   'st-save-draft': () => {
     if (!canEditPage(studioActor(), curPage())) return;
     rteTypingFlush(RTE.cur);
@@ -722,6 +946,64 @@ Object.assign(ACT, {
   'st-draft-redo': () => applyDraftStep('redo'),
   'st-element-move': el => editStudioElement('move', +el.dataset.v),
   'st-element-remove': () => editStudioElement('remove'),
+  'st-element-add-menu': el => {
+    const pg = curPage(), s = pg && SEL(), anchor = el.dataset.v === 'end' ? '' : selectedElement()?.id;
+    if (!s || !canEditPage(studioActor(), pg) || !canAddElement(s) || anchor == null) return;
+    rtePop(el, allowedElementTypes(s, pg.type).map(type => elementTypeItem('st-element-add', type,
+      [pg.id, s.id, anchor, el.dataset.v, type].join(':'))).join(''), 'pop-element');
+  },
+  'st-element-add': el => {
+    closePop();
+    const [page, sid, id, place, type] = el.dataset.v.split(':'), pg = curPage();
+    if (pg?.id !== page || !canEditPage(studioActor(), pg)) return;
+    const s = secById(sid);
+    if (!s || !allowedElementTypes(s, pg.type).includes(type)) return;
+    const node = insertExtraElement(s, pg.type, type, defaultElementContent(type, studioProduct(pg)), id || null, place === 'before');
+    if (node) { finishElementEdit(pg, s, node); scrollToSel(); }
+  },
+  'st-element-duplicate': () => {
+    const pg = curPage(), s = pg && SEL(), node = selectedElement();
+    if (!s || !node || !canEditPage(studioActor(), pg)) return;
+    const copy = duplicateSectionElement(s, pg.type, node.id);
+    if (copy) { finishElementEdit(pg, s, copy); scrollToSel(); }
+  },
+  'st-element-replace-menu': el => {
+    const pg = curPage(), s = pg && SEL(), node = selectedElement();
+    if (!s || !node || !canEditPage(studioActor(), pg)) return;
+    const types = allowedElementTypes(s, pg.type).filter(t => t !== elementKind(s, node));
+    rtePop(el, types.map(type => elementTypeItem('st-element-replace', type, [pg.id, s.id, node.id, type].join(':'))).join(''), 'pop-element');
+  },
+  'st-element-replace': el => {
+    closePop();
+    const [page, sid, id, type] = el.dataset.v.split(':'), pg = curPage();
+    if (pg?.id !== page || !canEditPage(studioActor(), pg)) return;
+    const s = secById(sid);
+    if (s) applyElementReplacement(pg, s, id, type, false);
+  },
+  'st-element-replace-confirm': () => {
+    const pending = replacePending, pg = curPage();
+    replacePending = null;
+    $('#modal').close();
+    if (!pending || pending.page !== pg?.id || !canEditPage(studioActor(), pg)) return;
+    if (pending.draft !== JSON.stringify(pg.draft)) { toast('The draft changed. Choose the replacement again.'); return; }
+    const s = secById(pending.section);
+    if (s) applyElementReplacement(pg, s, pending.id, pending.type, true);
+  },
+  'st-element-transfer-menu': el => {
+    const pg = curPage(), s = pg && SEL(), node = selectedElement();
+    if (!s || !node || !canEditPage(studioActor(), pg)) return;
+    const targets = elementMoveTargets(pg, s, node);
+    if (targets.length) rtePop(el, targets.map(target => popItem('st-element-transfer',
+      [pg.id, s.id, node.id, target.id].join(':'), esc((pg.draft.sections.indexOf(target) + 1) + '. ' + SECTIONS[target.type].label), '', 'pop-sec')).join(''), 'pop-element');
+  },
+  'st-element-transfer': el => {
+    closePop();
+    const [page, from, id, to] = el.dataset.v.split(':'), pg = curPage();
+    if (pg?.id !== page || !canEditPage(studioActor(), pg)) return;
+    const source = secById(from), target = secById(to);
+    const node = source && target && transferSectionElement(source, target, pg.type, id);
+    if (node) { finishElementEdit(pg, target, node); scrollToSel(); }
+  },
   'st-restore-layout': () => {
     const pg = curPage(), s = pg && SEL();
     if (!s || !hasExplicitElements(s, pg.type)) return;
@@ -744,10 +1026,10 @@ Object.assign(ACT, {
   'st-itab': el => { S.studio.itab = el.dataset.v; save(); refreshPanels({left: false}); },
   'st-dev': el => { S.studio.device = el.dataset.v; save(); render(); },
   'st-zoom': el => { S.studio.zoom = el.dataset.v; save(); $$('[data-act=st-zoom]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.v === el.dataset.v))); fitZoom(); },
-  'st-theme': el => { PAGE().theme[el.dataset.k] = el.dataset.v; saveStudio(); studioRefresh({right: false}); },
+  'st-theme': el => { if (el.dataset.k === 'brand') setBrand(PAGE(), el.dataset.v); else PAGE().theme[el.dataset.k] = el.dataset.v; saveStudio(); studioRefresh({right: false}); },
   'st-lay': el => { setOpt(PAGE(), 'layout', el.dataset.k, el.dataset.v, LAYOUT_DEFAULT); saveStudio(); studioRefresh({right: false}); },
   'st-lay-t': el => { const doc = PAGE(), k = el.dataset.v; setOpt(doc, 'layout', k, !layoutOf(doc)[k], LAYOUT_DEFAULT); saveStudio(); studioRefresh({right: false}); },
-  'st-sty': el => { const s = SEL(); if (!s) return; setOpt(s, 'style', el.dataset.k, el.dataset.v, STYLE_DEFAULT); saveStudio(); studioRefresh({left: false}); },
+  'st-sty': el => { const s = SEL(); if (!s) return; if (el.dataset.k === 'bg') setOpt(s, 'style', 'bgc', '', STYLE_DEFAULT); setOpt(s, 'style', el.dataset.k, el.dataset.v, STYLE_DEFAULT); saveStudio(); studioRefresh({left: false}); },
   'st-sty-t': el => { const s = SEL(); if (!s) return; const k = el.dataset.v; setOpt(s, 'style', k, !styleOf(s)[k], STYLE_DEFAULT); saveStudio(); studioRefresh({left: false}); },
   'st-mob': el => { const m = PAGE().mobile; m[el.dataset.v] = !m[el.dataset.v]; saveStudio(); studioRefresh(); },
   'st-sync': () => { if (!bridgePage(curPage())) { PAGE().listingSync = !PAGE().listingSync; saveStudio(); refreshPanels({right: false}); } },
@@ -763,9 +1045,12 @@ Object.assign(ACT, {
     if (insertSection('checkout', at)) toast('Checkout for ' + product(doc.product).name + ' inserted');
   },
   'st-dup': el => {
-    const doc = PAGE(), i = doc.sections.findIndex(x => x.id === el.dataset.v), src = doc.sections[i];
+    const pg = curPage();
+    if (!canEditPage(studioActor(), pg)) return;
+    const doc = pg.draft, i = doc.sections.findIndex(x => x.id === el.dataset.v), src = doc.sections[i];
+    if (!src || !validElements(src, pg.type)) return;
     if (SECTIONS[src.type].max && doc.sections.filter(x => x.type === src.type).length >= SECTIONS[src.type].max) { toast('A page has one checkout. Use the mobile setting to place it differently on phones.'); return; }
-    const c = clone(src); c.id = nid(); doc.sections.splice(i + 1, 0, c); S.studio.sel = c.id; saveStudio(); studioRefresh(); scrollToSel(); toast(SECTIONS[src.type].label + ' duplicated');
+    const c = clone(src); c.id = nid(); refreshCopiedElementIds(c); doc.sections.splice(i + 1, 0, c); S.studio.sel = c.id; saveStudio(); studioRefresh(); scrollToSel(); toast(SECTIONS[src.type].label + ' duplicated');
   },
   'st-del': el => {
     const doc = PAGE(), i = doc.sections.findIndex(x => x.id === el.dataset.v); if (i < 0) return;
@@ -780,12 +1065,19 @@ Object.assign(ACT, {
   },
   'st-item': el => {
     const s = SEL(), [k, i, op] = el.dataset.v.split(':'), arr = getPath(s.data, k), n = +i;
+    if (!Array.isArray(arr) || !Number.isInteger(n) || n < 0 || n >= arr.length) return;
     if (op === 'del') arr.splice(n, 1);
+    else if (op === 'copy') {
+      if (bulletField(s.id, k + '.' + n)?.data.items !== arr || arr.length >= 20) return;
+      arr.splice(n + 1, 0, clone(arr[n]));
+    }
     else { const j = n + (op === 'up' ? -1 : 1); if (j < 0 || j >= arr.length) return; [arr[n], arr[j]] = [arr[j], arr[n]]; }
     saveStudio(); studioRefresh({left: false});
   },
   'st-item-add': el => {
-    const s = SEL(), k = el.dataset.v, f = SECTIONS[s.type].fields.find(x => x.k === k), arr = getPath(s.data, k);
+    const s = SEL(), k = el.dataset.v, extra = k.startsWith(EXTRA_CONTENT + '.') && k.endsWith('.items');
+    const f = (extra ? SECTIONS.bullets : SECTIONS[s.type]).fields.find(x => x.k === (extra ? 'items' : k)), arr = getPath(s.data, k);
+    if (!f || !Array.isArray(arr) || arr.length >= (f.max || 99)) return;
     arr.push(clone(f.add())); saveStudio(); studioRefresh({left: false});
     requestAnimationFrame(() => { const last = $$('.st-right .ins-items > li').pop(); last?.querySelector('input,textarea')?.focus(); last?.querySelector('input,textarea')?.select?.(); });
   },
@@ -804,12 +1096,12 @@ Object.assign(ACT, {
     $(input)?.focus(); $(input)?.select();
   },
   'st-media-toggle': el => {
-    const s = SEL(), k = el.dataset.v;
+    const {media: s} = selectedMedia(), k = el.dataset.v;
     if (!s || !(s.type === 'video' ? k === 'autoplay' : usesHostedImage(s) && k === 'decorative')) return;
     s.data[k] = s.data[k] !== true; saveStudio(); studioRefresh({left: false});
   },
   'st-remove-media': () => {
-    const s = SEL(); if (!s) return;
+    const {media: s} = selectedMedia(); if (!s) return;
     if (s.type === 'video') { s.data.url = ''; delete s.data.autoplay; }
     else if (usesHostedImage(s)) {
       s.data[s.type === 'hero' ? 'art' : 'style'] = 'none';
@@ -884,14 +1176,53 @@ function toastUndo(msg) {
 }
 // drag and drop reorder (outline)
 let dragId = null;
-document.addEventListener('dragstart', e => { const li = e.target.closest?.('.st-li'); if (!li) return; dragId = li.dataset.sid; e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', dragId); li.classList.add('dragging'); });
-document.addEventListener('dragend', e => { e.target.closest?.('.st-li')?.classList.remove('dragging'); $$('.st-li.over').forEach(x => x.classList.remove('over')); });
-document.addEventListener('dragover', e => { const li = e.target.closest?.('.st-li'); if (!li || !dragId) return; e.preventDefault(); $$('.st-li.over').forEach(x => x !== li && x.classList.remove('over')); li.classList.add('over'); });
+let elementDrag = null;
+function clearOutlineDrag() {
+  dragId = elementDrag = null;
+  $$('.st-list .dragging, .st-list .over').forEach(row => row.classList.remove('dragging', 'over'));
+}
+document.addEventListener('dragstart', e => {
+  const section = e.target.closest?.('.st-li'), row = e.target.closest?.('[data-outline-element]');
+  if (!section) return;
+  clearOutlineDrag();
+  const pg = curPage();
+  if (!canEditPage(studioActor(), pg)) { e.preventDefault(); return; }
+  const id = row?.dataset.outlineElement || section.dataset.sid;
+  if (row) elementDrag = {page: pg.id, section: section.dataset.sid, id};
+  else dragId = id;
+  e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', id);
+  (row || section).classList.add('dragging');
+});
+document.addEventListener('dragend', clearOutlineDrag);
+function elementDropRow(e) {
+  const row = e.target.closest?.('[data-outline-element]');
+  return row && row.closest('.st-li').dataset.sid === elementDrag?.section ? row : null;
+}
+document.addEventListener('dragover', e => {
+  const row = elementDrag ? elementDropRow(e) : dragId && e.target.closest?.('.st-li');
+  if (!row) return;
+  e.preventDefault();
+  $$('.st-list .over').forEach(x => x !== row && x.classList.remove('over'));
+  row.classList.add('over');
+});
 document.addEventListener('drop', e => {
+  if (elementDrag) {
+    const row = elementDropRow(e), pg = curPage(), source = elementDrag;
+    clearOutlineDrag();
+    if (!row || pg?.id !== source.page || !canEditPage(studioActor(), pg)) return;
+    e.preventDefault();
+    const s = secById(source.section);
+    if (!s) return;
+    const nodes = sectionElements(s, pg.type), from = nodes.findIndex(n => n.id === source.id), to = nodes.findIndex(n => n.id === row.dataset.outlineElement);
+    const node = nodes[from];
+    if (reorderSectionElement(s, pg.type, from, to)) finishElementEdit(pg, s, node);
+    return;
+  }
   const li = e.target.closest?.('.st-li'); if (!li || !dragId) return; e.preventDefault();
   const doc = PAGE(), from = doc.sections.findIndex(s => s.id === dragId), to = doc.sections.findIndex(s => s.id === li.dataset.sid);
+  clearOutlineDrag();
   if (from < 0 || to < 0 || from === to) return;
-  const [s] = doc.sections.splice(from, 1); doc.sections.splice(to, 0, s); S.studio.sel = s.id; dragId = null; saveStudio(); studioRefresh(); scrollToSel();
+  const [s] = doc.sections.splice(from, 1); doc.sections.splice(to, 0, s); S.studio.sel = s.id; saveStudio(); studioRefresh(); scrollToSel();
 });
 
 /* =========================== BULLET SKILL IMPORT =========================== */
