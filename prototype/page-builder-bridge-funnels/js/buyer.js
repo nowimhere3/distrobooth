@@ -83,6 +83,7 @@ Object.assign(ACT, {
 route('shop/:id', id => {
   const p = product(id); if (!p) return null;
   const lc = listingContent(p), bullets = lc.bullets, quotes = lc.quotes;   // published revision only; defaults when sync is off
+  const terms = liveTerms(p.id);
   const html = `<div class="mk dark listing">
     <header class="mk-h"><div class="mk-in"><a class="mk-logo" href="#/shop">${logoMark(30)}<b>DistroBooth</b></a><span class="grow"></span>${a('shop', icon('back', 15) + ' Discover', 'btn b-ghost b-sm')}</div></header>
     <main class="mk-in">
@@ -94,7 +95,7 @@ route('shop/:id', id => {
           <section><h2>What you get</h2><ul class="ls-bul">${bullets.map(b => `<li>${icon('check', 15)}<span>${esc(b)}</span></li>`).join('')}</ul></section>
           ${quotes.length ? `<section><h2>What creators say</h2><div class="ls-q">${quotes.map(q => `<blockquote>“${esc(q.quote)}”<cite>${esc(q.name)} · ${esc(q.role)}</cite></blockquote>`).join('')}</div></section>` : ''}
           <section><h2>Requirements</h2><p class="muted">Desktop browser · local video files · no paid API needed</p></section>
-          ${lc.fullPage ? `<a class="ls-full" href="#/page/${esc(lc.fullPage)}">${icon('page', 18)}<span><b>Read the full sales page</b><small>Demo video, comparisons, FAQ and guarantee</small></span>${icon('right', 16)}</a>` : ''}
+          ${lc.fullPage ? `<a class="ls-full" href="#/page/${esc(lc.fullPage)}">${icon('page', 18)}<span><b>Read the full sales page</b><small>Demo video, comparisons${terms.enabled ? ', FAQ and guarantee' : ' and FAQ'}</small></span>${icon('right', 16)}</a>` : ''}
         </div>
         <aside class="ls-side"><div class="card ls-buy">
           <div class="eyebrow">One-time license</div><div class="ls-price">$${p.price} <small>USD</small></div>${p.plan ? `<p class="sm muted">or $${p.plan}/month · choose at checkout</p>` : ''}
@@ -104,7 +105,7 @@ route('shop/:id', id => {
         </div></aside>
       </div>
       <section id="ls-checkout" class="ls-checkout">${checkoutBlock(p, {theme: 'dark', heading: 'Get ' + p.name, compact: false})}</section>
-      <section class="ls-guar">${icon('shield', 22)}<div><b>30-day money-back guarantee</b><p class="muted sm">If ${esc(p.name)} does not save you time, email the maker for a full refund. Refunds also reverse any referral credit.</p></div></section>
+      ${terms.enabled ? `<section class="ls-guar">${icon('shield', 22)}<div><b>${esc(guaranteeTitle(terms))}</b><p class="muted sm">${esc(terms.wording || `If ${p.name} does not save you time, email the maker for a full refund. Refunds also reverse any referral credit.`)}</p></div></section>` : ''}
     </main>
     <div class="buybar">${badgeMini(p)}<div class="grow"><b>${esc(p.name)}</b>${barPrice(p)}</div><a class="btn b-primary" href="#ls-checkout" data-act="scroll" data-v="ls-checkout">Buy now</a></div>
   </div>`;

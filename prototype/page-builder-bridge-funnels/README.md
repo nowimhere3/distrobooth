@@ -206,6 +206,28 @@ Each added element stores its own copy, formatting, or media. In a bullet list, 
 
 From the prototype folder, run `node tests/element-freedom.cjs`. Add `--screenshots screenshots/element-freedom` to capture the walkthrough. Compare legacy pages and starter templates with `node tests/capture-baseline.cjs - screenshots/element-freedom/baseline-build-5`.
 
+## Universal Studio Headlines, Buttons and Guarantees
+
+New files: `js/guarantee.js` (product terms) and `js/blocks.js` (headline graphics, button appearance, link buttons).
+
+**Headlines.** Select a headline and choose **Headline graphic**: instead of the words, or above, below, left or right of them. The graphic is a hosted HTTPS image with the usual width and alignment controls. The words always stay: they are the heading screen readers announce and the listing reads. A page has one `h1`, the first visible headline element, and the listing follows that element (the product line is used when there is none). Affiliate pages never change a vendor's listing.
+
+**Buttons.** Select a button for **Solid**, **Outline** or **Text link**, then fill, text and border colors, border thickness, corner radius, padding, width, alignment and weight. Font, size, italic and underline come from the text toolbar. Untouched buttons look as before. On sales pages, an added button can point to an **External web address** (`https://` only). It opens in a new tab, never counts as a checkout destination, and cannot use checkout wording. Affiliate pages keep the vendor route only.
+
+**Guarantees.** Each product has one guarantee setting, edited by the seller in the Guarantee section inspector or the **Listing** panel: on or off, days (0 for no limit), title and wording. It is not part of page Undo. Pages choose only presentation: days seal, hosted badge image or text only, and the badge position.
+
+Revision behavior:
+
+- Publishing a sales page stores the terms with the revision.
+- The published page, listing, affiliate vendor block and new orders use those terms until the seller republishes. With no published sales page, the product setting applies at once.
+- After a change the Studio shows **Unpublished changes**, and publishing is refused while page wording states different terms.
+- Revisions published before this change use the catalog's 30-day default and look as before. Restoring a revision restores page content, not product terms.
+- Each new order records the terms offered. Existing orders are not rewritten. Refunds and claims are not automated.
+
+The wording check looks for guarantee or refund phrases and day counts. It does not understand weeks, months or unusual phrasing, so the seller and affiliate remain responsible for their words.
+
+From the prototype folder, run `node tests/offers.cjs`. Add `--screenshots screenshots/headlines-buttons-guarantees` to capture examples.
+
 ## Commercial decisions and remaining scope
 
 Stated by the Head Coach. The prototype phase notes above identify the features currently implemented.

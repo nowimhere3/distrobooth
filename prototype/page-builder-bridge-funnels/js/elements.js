@@ -27,16 +27,17 @@ const ELEMENTS = Object.freeze({
   checkout: Object.freeze({label: 'Checkout', icon: 'cart', protected: true, pageTypes: Object.freeze(['sales'])}),
 });
 const elementSlot = (id, t, keys = [id], label = '') => Object.freeze({id, t, keys: Object.freeze(keys), label});
+const headingSlot = () => elementSlot('heading', 'headline', ['heading', 'headingGraphic'], 'Heading');
 const ELEMENT_PRESETS = Object.freeze({1: Object.freeze({
   hero: Object.freeze([
-    elementSlot('eyebrow', 'smallHeading'), elementSlot('headline', 'headline'), elementSlot('sub', 'text', ['sub'], 'Subheadline'),
-    elementSlot('cta', 'button'), elementSlot('price', 'price'), elementSlot('trust', 'trust'),
+    elementSlot('eyebrow', 'smallHeading'), elementSlot('headline', 'headline', ['headline', 'headlineGraphic']), elementSlot('sub', 'text', ['sub'], 'Subheadline'),
+    elementSlot('cta', 'button', ['cta', 'ctaStyle']), elementSlot('price', 'price'), elementSlot('trust', 'trust'),
     elementSlot('art', 'picture', ['art', 'src', 'alt', 'decorative', 'imageSize', 'imageAlign']),
   ]),
-  cta: Object.freeze([elementSlot('heading', 'headline', ['heading'], 'Heading'), elementSlot('sub', 'text', ['sub'], 'Supporting text'), elementSlot('button', 'button')]),
-  text: Object.freeze([elementSlot('heading', 'headline', ['heading'], 'Heading'), elementSlot('body', 'text', ['body'], 'Body text')]),
+  cta: Object.freeze([headingSlot(), elementSlot('sub', 'text', ['sub'], 'Supporting text'), elementSlot('button', 'button', ['button', 'buttonStyle'])]),
+  text: Object.freeze([headingSlot(), elementSlot('body', 'text', ['body'], 'Body text')]),
   image: Object.freeze([elementSlot('picture', 'picture', ['style', 'src', 'alt', 'decorative', 'imageSize', 'imageAlign']), elementSlot('caption', 'caption')]),
-  bullets: Object.freeze([elementSlot('heading', 'headline', ['heading'], 'Heading'), elementSlot('items', 'bullets', ['items', 'listStyle'])]),
+  bullets: Object.freeze([headingSlot(), elementSlot('items', 'bullets', ['items', 'listStyle'])]),
 })});
 const ELEMENT_VERSION = 1;
 const presetSlots = (type, version = ELEMENT_VERSION) => Object.hasOwn(ELEMENT_PRESETS, version) && Object.hasOwn(ELEMENT_PRESETS[version], type)
@@ -65,7 +66,14 @@ function validExtraContent(type, data) {
     Array.isArray(data.items) && data.items.every(authoredText) && (!Object.hasOwn(data, 'listStyle') || record(data.listStyle));
   if (type === 'picture') return ['none', 'product', 'gradient', 'hosted'].includes(data.style) &&
     Object.keys(data).every(k => pictureKeys.includes(k) && (k === 'decorative' ? typeof data[k] === 'boolean' : typeof data[k] === 'string'));
-  return Object.keys(data).length === 1 && authoredText(data.text);
+  const also = {headline: ['graphic'], button: ['look', 'url']}[type] || [];
+  return authoredText(data.text) && Object.keys(data).every(k => k === 'text' || also.includes(k)) &&
+    (!Object.hasOwn(data, 'graphic') || validGraphic(data.graphic)) && (!Object.hasOwn(data, 'look') || record(data.look)) &&
+    (!Object.hasOwn(data, 'url') || typeof data.url === 'string');
+}
+function validGraphic(g) {
+  return record(g) && g.style === 'hosted' &&
+    Object.keys(g).every(k => (k === 'mode' || pictureKeys.includes(k)) && (k === 'decorative' ? typeof g[k] === 'boolean' : typeof g[k] === 'string'));
 }
 
 function splitHeroPrice(text) {
@@ -103,6 +111,7 @@ function validElements(section, pageType) {
     if (spec.protected || (spec.pageTypes && !spec.pageTypes.includes(pageType))) return false;
     if (Object.hasOwn(node, 'extra')) {
       if (node.extra !== true || !allowed.includes(node.t) || !data || !Object.hasOwn(data, node.id) || !validExtraContent(node.t, data[node.id])) return false;
+      if (pageType !== 'sales' && node.t === 'button' && Object.hasOwn(data[node.id], 'url')) return false;   // vendor destinations only
       extra.add(node.id);
     } else if (!slots.some(slot => slot.id === node.id && slot.t === node.t)) return false;
     if (Object.hasOwn(node, 'show') && (!node.show || Object.keys(node.show).length !== 2 ||
@@ -115,7 +124,8 @@ const hasExplicitElements = (s, pageType) => Object.hasOwn(s, 'els') && validEle
 const sectionElements = (s, pageType) => hasExplicitElements(s, pageType) ? s.els : implicitElements(s, pageType);
 const elementById = (s, pageType, id) => sectionElements(s, pageType).find(node => node.id === id);
 const slotFor = (s, id) => presetSlots(s.type, s.elsVersion ?? ELEMENT_VERSION)?.find(slot => slot.id === id);
-const elementLabel = (s, node) => (!node.extra && slotFor(s, node.id)?.label) || ELEMENTS[node.t].label;
+const isLinkButton = (s, node) => !!node?.extra && node.t === 'button' && Object.hasOwn(extraContent(s, node.id) || {}, 'url');
+const elementLabel = (s, node) => isLinkButton(s, node) ? 'Link button' : (!node.extra && slotFor(s, node.id)?.label) || ELEMENTS[node.t].label;
 const elementVisible = (node, device) => node?.show?.[device] !== false;
 function renderedField(section, pageType, key, device) {
   if (!hasExplicitElements(section, pageType)) return true;
@@ -191,8 +201,11 @@ function savedElementContent(section, node) {
   }
   if (node.t === 'bullets') return clone({items: d.items || [], listStyle: d.listStyle});
   const price = parsedHeroPrice(section, 'sales');
-  return clone({text: (node.id === 'cta' ? price?.label : node.id === 'price' ? price?.price : undefined) ??
-    d[key] ?? (node.t === 'trust' ? DEFAULT_TRUST_LINE : '')});
+  const data = {text: (node.id === 'cta' ? price?.label : node.id === 'price' ? price?.price : undefined) ??
+    d[key] ?? (node.t === 'trust' ? trustLineFor(productTerms(curPage().draft.product)) : '')};
+  if (node.t === 'headline' && d[key + 'Graphic']) data.graphic = d[key + 'Graphic'];
+  if (node.t === 'button' && d[key + 'Style']) data.look = d[key + 'Style'];
+  return clone(data);
 }
 function storeExtraElement(s, node, value, index, replace = false) {
   (s.data[EXTRA_CONTENT] ||= {})[node.id] = value;
@@ -246,14 +259,15 @@ function replacementFor(s, node, type, p) {
     const text = old.text, doc = rtDoc(text);
     if (to.profile === 'body' && oldType === 'button') {
       const line = rtLineDoc(text);
-      for (const block of line.blocks) for (const run of block.runs) run.link = '@checkout';
+      const link = Object.hasOwn(old, 'url') ? safeHref(old.url) : '@checkout';
+      if (link) for (const block of line.blocks) for (const run of block.runs) run.link = link;
       return {data: {text: line}};
     }
     if (from.profile === 'body' && to.profile === 'line') {
       const warning = doc.blocks.length > 1 || doc.blocks.some(b => b.t !== 'p' || b.runs.some(r => r.br || r.link));
       return {data: {text: rtLineCompact(rtLineDoc(text))}, warning: warning ? 'Paragraphs, lists and links will become one line of text.' : ''};
     }
-    return {data: old, warning: oldType === 'button' ? 'The product button destination will be removed.' : ''};
+    return {data: {text}, warning: oldType === 'button' ? 'The button destination and style will be removed.' : old.graphic ? 'The headline graphic will be removed.' : ''};
   }
   const data = defaultElementContent(type, p);
   if (oldType === 'picture' && to.profile && old.alt) data.text = old.alt;
@@ -288,7 +302,7 @@ const renderedElements = (s, x, markup) => sectionElements(s, x.pageType).map(no
 
 function authoredDestination(s, pageType, device) {
   const visible = sectionElements(s, pageType).filter(node => node.extra && elementVisible(node, device));
-  if (visible.some(node => node.t === 'button' && rtPlain(extraContent(s, node.id).text).trim())) return 'button';
+  if (visible.some(node => node.t === 'button' && !isLinkButton(s, node) && rtPlain(extraContent(s, node.id).text).trim())) return 'button';
   const button = s.type === 'hero' ? 'cta' : s.type === 'cta' ? 'button' : null;
   if (button && renderedField(s, pageType, button, device) && rtPlain(s.data[button]).trim()) return 'button';
   // A collapsed FAQ answer cannot be the only visible vendor destination.

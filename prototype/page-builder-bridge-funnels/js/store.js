@@ -62,6 +62,7 @@ function placeOrder(p) {
     id: 'KS-' + (10480 + e.seq), at: Date.now(), test: true, status: 'simulated',
     productId: p.id, productName: p.name, offerId: o.id, plan: q.plan, planLabel: o.plans[q.plan].label,
     lines: q.lines.map(l => ({...l})), discountCents: q.off, couponNote: q.note && q.off ? q.note : '', totalCents: q.total,
+    guarantee: liveTerms(p.id),   // the terms offered when this order was placed; never rewritten
     email: s.email, hasBump: !!q.bump, bumpName: q.bump ? o.bump.name : null, bumpOfferCents: o.bump ? o.bump.cents : 0,
     ...(attribution ? {attribution} : {}),
   });

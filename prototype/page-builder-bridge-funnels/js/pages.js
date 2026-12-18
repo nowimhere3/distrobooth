@@ -12,6 +12,7 @@ const SEED_AT = Date.UTC(2026, 11, 16, 9, 0);
 
 /* minimal starter for any product (used for the second seeded page and "New page") */
 function pageForProduct(p) {
+  const g = productTerms(p.id), custom = g.title || g.wording || !g.days;
   const sec = (id, type, data) => ({id, type, show: {d: true, m: true}, data});
   return {
     product: p.id, slug: p.id,
@@ -22,7 +23,7 @@ function pageForProduct(p) {
       sec('hero', 'hero', {eyebrow: 'By ' + p.maker, headline: p.line, sub: p.perks, cta: 'Get ' + p.name + ' · $' + p.price, art: 'product'}),
       sec('bullets', 'bullets', {heading: 'What you get', items: [p.perks, 'Works in a modern browser', 'One-time license · lifetime updates']}),
       sec('checkout', 'checkout', {heading: 'Get ' + p.name + ' today', layout: 'split', bump: true}),
-      sec('guarantee', 'guarantee', {days: 30, heading: '30-day money-back guarantee', body: 'If ' + p.name + ' is not right for you, email us within 30 days for a full refund.'}),
+      ...(g.enabled ? [sec('guarantee', 'guarantee', custom ? {} : {days: g.days, heading: guaranteeTitle(g), body: 'If ' + p.name + ' is not right for you, email us within ' + g.days + ' days for a full refund.'})] : []),
     ],
   };
 }
@@ -71,7 +72,7 @@ const sameDoc = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 function pageState(pg) {
   const rev = publishedRev(pg);
   if (!rev) return 'draft';
-  return sameDoc(pg.draft, rev.doc) ? 'published' : 'changes';
+  return sameDoc(pg.draft, rev.doc) && !termsStale(pg) ? 'published' : 'changes';
 }
 const PAGE_STATE_LABEL = {draft: 'Draft', published: 'Published', changes: 'Unpublished changes'};
 
@@ -113,7 +114,8 @@ function ctaNeeds(doc) {
 // Blocking issues. Publishing is refused while any exist.
 function pageChecks(doc, pg) {
   const type = bridgePage(pg) ? 'bridge' : 'sales';
-  return [...elementIssues(doc, type), ...PAGE_TYPES[type].checks(doc, pg)];
+  const terms = type === 'bridge' ? liveTerms(pg.productId) : productTerms(doc.product);
+  return [...elementIssues(doc, type), ...externalButtonIssues(doc, type), ...claimIssues(doc, type, terms), ...PAGE_TYPES[type].checks(doc, pg)];
 }
 function salesPageChecks(doc) {
   const issues = mediaIssues(doc), v = checkoutVisibility(doc), {need, why} = ctaNeeds(doc);
@@ -136,9 +138,9 @@ function publishPage(pg, actor = SELLER_ACTOR) {
   const issues = pageChecks(doc, pg);
   if (issues.length) return {ok: false, issues};
   const rev = publishedRev(pg);
-  if (rev && sameDoc(doc, rev.doc)) return {ok: true, unchanged: true, number: rev.number};
+  if (rev && sameDoc(doc, rev.doc) && !termsStale(pg)) return {ok: true, unchanged: true, number: rev.number};
   const number = pg.revisions.reduce((m, r) => Math.max(m, r.number), 0) + 1;
-  pg.revisions.push(deepFreezeRev({number, at: Date.now(), note: number === 1 ? 'First publish' : 'Republished', doc: clone(doc)}));
+  pg.revisions.push(deepFreezeRev({number, at: Date.now(), note: number === 1 ? 'First publish' : 'Republished', doc: clone(doc), ...(pg.type === 'sales' ? {terms: productTerms(doc.product)} : {})}));
   pg.draft = doc;
   pg.published = number;
   return {ok: true, number};
@@ -161,6 +163,6 @@ function listingContent(p) {
   const pick = t => rev.doc.sections.find(s => s.type === t);
   const bl = (pick('bullets')?.data.items || []).map(rtPlain).filter(b => b.trim());
   const qs = (pick('testimonials')?.data.items || []).slice(0, 2).map(q => ({quote: rtPlain(q.quote), name: rtPlain(q.name), role: rtPlain(q.role)}));
-  const h = rtPlain(pick('hero')?.data.headline);
+  const h = mainHeadline(rev.doc);
   return {bullets: bl.length ? bl : base.bullets, quotes: qs, lead: h || p.line, fullPage: base.fullPage, source: 'page', reason: 'Using published revision ' + rev.number};
 }

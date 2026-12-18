@@ -6584,3 +6584,46 @@ ol.how {
 .sp-edit.sp-dev-d [data-element-hidden~="d"], .sp-edit.sp-dev-m [data-element-hidden~="m"] {
   opacity: .4;
 }
+
+/* ---------- headline graphics ---------- */
+.sp-vh { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.sp .sp-gh { width: 100%; }
+.sp-gh .media-image { display: block; }
+.sp .sp-gh:has(img[hidden]) .sp-vh { position: static; width: auto; height: auto; clip-path: none; white-space: normal; }
+.sp-gh-wrap { display: grid; gap: 12px; width: 100%; min-width: 0; }
+.sp-gh-wrap > * { min-width: 0; margin-bottom: 0; }
+.sp-gh-wrap .media-image { display: block; }
+.sp-gh-left { grid-template-columns: minmax(0, 0.7fr) minmax(0, 1fr); align-items: center; }
+.sp-gh-right { grid-template-columns: minmax(0, 1fr) minmax(0, 0.7fr); align-items: center; }
+.sp .sp-gh-wrap.is-edit .sp-gh-words { font-size: 20px; }
+.sp-gh-note { color: var(--sp-muted); font-size: 12px; }
+/* ---------- button appearance (only buttons that were edited carry .sp-look) ---------- */
+.sp .sp-btn.sp-look-outline { background: transparent; color: var(--brand); border: 2px solid var(--brand); box-shadow: none; }
+.sp .sp-btn.sp-look-link { background: transparent; color: var(--brand); padding: 4px 0; box-shadow: none; text-decoration: underline; }
+.sp .sp-bg-brand .sp-btn:is(.sp-look-outline, .sp-look-link) { background: transparent; color: #ffffff; border-color: #ffffff; }
+.sp.sp-brand-light .sp-bg-brand .sp-btn:is(.sp-look-outline, .sp-look-link) { color: #19181e; border-color: #19181e; }
+.sp .sp-btn.sp-look-regular, .sp .sp-btn.sp-look-regular span { font-weight: 400; }
+.sp .sp-btn.sp-look-full { display: flex; width: 100%; max-width: 100%; justify-self: stretch; }
+.sp .sp-btn:is(.sp-look-left, .sp-look-center, .sp-look-right):not(.sp-look-full) { display: flex; width: fit-content; max-width: 100%; }
+.sp .sp-btn.sp-look-left { justify-self: start; margin-right: auto; }
+.sp .sp-btn.sp-look-center { justify-self: center; margin-inline: auto; }
+.sp .sp-btn.sp-look-right { justify-self: end; margin-left: auto; }
+.st-look-colors, .st-look-nums { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.st-look-dot { display: inline-block; width: 12px; height: 12px; border-radius: 50%; border: 1px solid #ffffff66; margin-right: 6px; }
+.st-look-dot.is-auto { background: conic-gradient(#888 25%, #ccc 0 50%, #888 0 75%, #ccc 0); }
+/* ---------- guarantee badge layouts ---------- */
+.sp-badge { flex: 0 0 auto; min-width: 0; max-width: 100%; }
+.sp-badge .media-image { width: 100%; }
+.sp-badge-small { width: 88px; }
+.sp-badge-medium { width: 140px; }
+.sp-badge-large { width: 200px; }
+.sp-badge-full { width: 240px; }
+.sp-guar-right { justify-content: space-between; }
+.sp-guar:is(.sp-guar-above, .sp-guar-below, .sp-guar-full) { flex-direction: column; align-items: flex-start; }
+.sp-guar:is(.sp-guar-above, .sp-guar-below) .sp-badge-full { width: 100%; }
+.sp-guar:is(.sp-guar-above, .sp-guar-below, .sp-guar-full) > .grow { width: 100%; }
+.sp-guar-full > .sp-badge { width: 100%; }
+.sp-guar-full > .sp-seal { width: 100%; border-radius: var(--sp-rad); }
+@container sp (max-width: 640px) {
+  .sp-gh-left, .sp-gh-right { grid-template-columns: minmax(0, 1fr); }
+}

@@ -45,12 +45,12 @@ function hostedPage(pg) {
     const g = pageById(pg.id); if (!g) return '';
     if (bridge) return JSON.stringify(preview ? [g.draft, g.published] : publishedRev(g));
     const s = framed ? {} : session(p);   // the framed checkout saves its own input; that must not reload the frame
-    return JSON.stringify([preview ? g.draft : publishedRev(g)?.doc, s.plan, s.bump, s.coupon]);
+    return JSON.stringify([preview ? [g.draft, productTerms(g.draft.product)] : publishedRev(g), s.plan, s.bump, s.coupon]);
   };
   const page = framed
     ? `<div class="phone-stage pv-stage"><div class="phone"><div class="phone-notch"></div><iframe id="preview-frame" title="Phone preview of the draft" src="index.html?embed=1&amp;pv=1#/${esc(publicPath)}?preview=1"></iframe></div></div>`
     : `<div class="host-bar"><span>${icon('lock', 12)} ${esc(hostedAddress(pg))}</span>${cap('new', bridge ? 'Affiliate page' : 'Hosted page')}</div>
-    ${renderPage(doc, {bridge, preview})}`;
+    ${renderPage(doc, {bridge, preview, rev: preview || bridge ? null : rev})}`;
   return {title: p.name, html: `<div class="hosted">${bar}${page}</div>`, watch, after: () => { placePreviewBar(); if (!framed) watchBuybar(); }};
 }
 const hostedAddress = pg => bridgePage(pg) ? `go.distrobooth.example/${pg.owner.id}/${pg.slug}` : 'kite.distrobooth.example/' + pg.draft.slug;
@@ -264,7 +264,8 @@ function disclosurePanel(pg) {
   const d = pg.draft.disclosure || defaultBridgeDisclosure(pg.owner.id), live = publishedRev(pg);
   return `<div class="st-grp">
     <label class="fld"><span>Footer disclosure</span><textarea rows="5" maxlength="600" data-on="st-disclosure">${esc(d.text)}</textarea></label>
-    <div class="checks">${toggle('st-disclosure-near', d.nearButtons === true, 'Also show by product buttons')}</div>
+    <div class="checks">${toggle('st-disclosure-near', d.nearButtons === true, 'Also show by product buttons')}${toggle('st-vendor-guarantee', pg.draft.vendorGuarantee === true, 'Show the vendor’s guarantee')}</div>
+    <p class="fine">Vendor terms: ${esc(summaryOfTerms(liveTerms(pg.productId)))}. Set by the vendor; you cannot change them.</p>
     <p class="fine">Explain your affiliate relationship in clear, truthful language. Put it where readers can easily see it. A footer alone may be easy to miss.</p>
     ${live && !live.doc.disclosure ? '<p class="fine">Your published page keeps its top disclosure until you republish.</p>' : ''}
   </div>`;
@@ -337,6 +338,7 @@ function listingPanel(pg) {
   const doc = pg.draft, p = product(doc.product), pst = pageState(pg);
   return `<p class="sm muted">Your marketplace listing can reuse the <b>published</b> page content. One source, two layouts. Drafts never appear on the listing.</p>
     <div class="checks">${toggle('st-sync', doc.listingSync, 'Use headline, bullets and testimonials on my listing')}</div>
+    ${guaranteeTermsFields(pg)}
     <p class="sm"><b>Listing right now:</b> ${esc(listingContent(p).reason)}. ${pst === 'changes' ? 'Draft edits, including this switch, reach the listing only when you republish.' : ''}</p>
     ${a('shop/' + p.id, icon('store', 14) + ' Open listing', 'btn b-ghost b-sm')}
     <p class="fine">Listing = short, scannable, marketplace chrome. Hosted page = long-form, your brand, checkout in the flow. ${cap('extends')}</p>`;
@@ -363,7 +365,8 @@ const elementMenuButton = (act, label, value = '') => btn(act, label, 'b-ghost b
 function elementPanel(s, node) {
   const pg = curPage(), nodes = sectionElements(s, pg.type), label = elementLabel(s, node);
   const index = nodes.findIndex(n => n.id === node.id);
-  const fields = node.extra ? extraInspectorFields(s, node) : inspectorFields(s, SECTIONS[s.type], node).map(f => insField(s, f)).join('');
+  const fields = (node.extra ? extraInspectorFields(s, node) : inspectorFields(s, SECTIONS[s.type], node).map(f => insField(s, f)).join('')) +
+    (node.t === 'headline' ? graphicFields(s, node) : node.t === 'button' ? buttonFields(s, node) : '');
   return `<nav class="st-element-crumb" aria-label="Selection">${btn('st-parent-section', esc(SECTIONS[s.type].label), 'b-ghost b-sm')}<span aria-hidden="true">›</span><b>${esc(label)}</b></nav>
     <div class="ins-body">
       <div class="st-element-tools" role="group" aria-label="Element actions">
@@ -383,16 +386,124 @@ function elementPanel(s, node) {
       ${hasExplicitElements(s, pg.type) ? restoreLayoutButton() : ''}
     </div>`;
 }
+/* ---------- product guarantee terms (seller only; a product setting, not part of page Undo) ---------- */
+const termsStateText = pg => termsStale(pg) ? `The published page still offers “${summaryOfTerms(liveTerms(pg.draft.product))}”. Buyers get the new terms after you republish.` : '';
+function guaranteeTermsFields(pg) {
+  if (bridgePage(pg)) return '';
+  const pid = pg.draft.product, t = storedTerms(pid);
+  return `<div class="st-grp st-terms"><b>Product guarantee</b>
+    <div class="checks">${toggle('st-terms-on', t.enabled, 'Offer a guarantee')}</div>
+    ${t.enabled ? `<label class="fld"><span>Days (0 for no time limit)</span><input type="number" min="0" max="365" value="${esc(t.days)}" data-on="st-terms" data-k="days"></label>
+    <label class="fld"><span>Guarantee title</span><input maxlength="80" value="${esc(t.title)}" placeholder="${esc(guaranteeTitle({...cleanTerms(t), title: ''}))}" data-on="st-terms" data-k="title"></label>
+    <label class="fld"><span>Guarantee wording</span><textarea rows="3" maxlength="400" placeholder="${esc(guaranteeBody({...cleanTerms(t), wording: ''}, product(pid)))}" data-on="st-terms" data-k="wording">${esc(t.wording)}</textarea></label>` : ''}
+    <p class="fine">One setting for ${esc(product(pid).name)}: pages, listing, affiliate pages and new orders. Write only terms you will honour. Refunds are not automated here.</p>
+    <p class="fine st-terms-state" role="status">${esc(termsStateText(pg))}</p></div>`;
+}
+function afterTermsChange() {
+  refreshCanvas();
+  $$('.st-terms-state').forEach(el => { el.textContent = termsStateText(curPage()); });
+  syncChrome();
+}
+function changeTerms(patch) {
+  const pg = curPage();
+  if (studioActor().role !== 'seller' || !canEditPage(studioActor(), pg)) return false;
+  setTerms(pg.draft.product, patch);
+  return true;
+}
+ON.input['st-terms'] = el => {
+  const k = el.dataset.k;
+  if (['days', 'title', 'wording'].includes(k) && changeTerms({[k]: k === 'days' ? guaranteeDays(el.value) : el.value})) afterTermsChange();
+};
+// the other copy of these fields (inspector or Listing panel) catches up once typing is finished
+ON.change['st-terms'] = () => afterPointer(() => { if ($('.studio')) refreshPanels(); });
+
+/* ---------- headline graphics and button appearance ---------- */
+const lookPathOf = (s, node) => node.extra ? extraField(node.id, 'look') : slotFor(s, node.id)?.keys[0] + 'Style';
+function storeOptional(data, path, value) {
+  if (value) { setPath(data, path, value); return; }
+  const keys = path.split('.'), last = keys.pop(), holder = keys.reduce((o, k) => o?.[k], data);
+  if (holder) delete holder[last];
+}
+function setLook(s, node, key, value) {
+  const path = lookPathOf(s, node), look = {...cleanLook(getPath(s.data, path))};
+  if (value === '' || value == null) delete look[key]; else look[key] = value;
+  const clean = cleanLook(look);
+  storeOptional(s.data, path, Object.keys(clean).length ? clean : null);
+}
+function graphicFields(s, node) {
+  const path = graphicPath(s, node), g = getPath(s.data, path), mode = g ? graphicMode(g) : '';
+  const select = `<label class="fld"><span>Headline graphic</span><select data-on="st-graphic">${[['', 'None (text only)'], ...GRAPHIC_MODES].map(([v, l]) => `<option value="${v}"${v === mode ? ' selected' : ''}>${l}</option>`).join('')}</select></label>`;
+  if (!g) return select;
+  return select + imageMediaFields(s, path + '.', {noAlt: mode === 'replace'}) + (mode === 'replace' ? '<p class="fine">The headline words stay: screen readers read them and your listing uses them.</p>' : '');
+}
+const urlNote = url => !String(url).trim() ? 'Enter a full https:// address. The button is hidden from visitors until then.' : externalUrl(url) ? 'Address accepted.' : 'Only a full https:// address is allowed.';
+function buttonFields(s, node) {
+  const look = cleanLook(getPath(s.data, lookPathOf(s, node))), link = isLinkButton(s, node);
+  const select = (k, label, options, cur) => `<label class="fld"><span>${label}</span><select data-on="st-look-sel" data-k="${k}">${options.map(([v, l]) => `<option value="${v}"${v === cur ? ' selected' : ''}>${l}</option>`).join('')}</select></label>`;
+  const destination = !node.extra || bridgePage(curPage()) ? '' :
+    `<label class="fld"><span>Button destination</span><select data-on="st-btn-dest"><option value="product">Product checkout</option><option value="link"${link ? ' selected' : ''}>External web address</option></select></label>` +
+    (link ? `<label class="fld"><span>Web address</span><input type="url" placeholder="https://…" value="${esc(extraContent(s, node.id).url)}" data-on="st-btn-url"></label>
+      <p class="fine st-url-note" aria-live="polite">${esc(urlNote(extraContent(s, node.id).url))}</p><p class="fine">Opens in a new tab. It is not a product or checkout button.</p>` : '');
+  const variant = look.variant || 'solid';
+  return `${destination}<div class="st-grp st-look"><b>Button style</b>
+    <div class="seg seg-txt" role="group" aria-label="Button style">${BTN_VARIANTS.map(([v, l]) => `<button type="button" data-act="st-variant" data-v="${v}" aria-pressed="${variant === v}">${l}</button>`).join('')}</div>
+    <div class="st-look-colors">${Object.entries(LOOK_COLORS).map(([k, l]) => `<button type="button" class="btn b-ghost b-sm" data-act="st-color-pick" data-k="look-${k}" aria-haspopup="dialog"><i class="st-look-dot${look[k] ? '' : ' is-auto'}" style="${look[k] ? 'background:' + (look[k] === 'brand' ? 'var(--pbrand)' : look[k]) : ''}"></i>${{bg: 'Fill', ink: 'Text', border: 'Border'}[k]}</button>`).join('')}</div>
+    <div class="st-look-nums">${Object.entries(LOOK_NUMBERS).map(([k, [l, min, max]]) => `<label class="fld"><span>${l}</span><input type="number" min="${min}" max="${max}" placeholder="Auto" value="${look[k] ?? ''}" data-on="st-look" data-k="${k}"></label>`).join('')}</div>
+    ${select('width', 'Width', [['', 'Fit the words'], ['full', 'Full width']], look.width || '')}
+    ${select('align', 'Alignment', [['', 'Default'], ['left', 'Left'], ['center', 'Center'], ['right', 'Right']], look.align || '')}
+    ${select('weight', 'Text weight', [['', 'Bold'], ['regular', 'Regular']], look.weight || '')}
+    ${btn('st-look-reset', 'Reset appearance', 'b-ghost b-sm', '', Object.keys(look).length ? '' : 'disabled')}
+    <p class="fine">For font, size, italic or underline, select the button words and use the toolbar above the page.</p></div>`;
+}
+function elementEdit(type) {
+  const pg = curPage(), s = pg && SEL(), node = selectedElement();
+  return s && node?.t === type && canEditPage(studioActor(), pg) ? {pg, s, node} : null;
+}
+function editLook(fn, {field = null, panels = true} = {}) {
+  const e = elementEdit('button');
+  if (!e || !materializeElements(e.s, e.pg.type)) return;
+  fn(e.s, e.node);
+  saveStudio(field); refreshCanvas(); syncChrome();
+  if (panels) refreshPanels({left: false});
+}
+ON.input['st-look'] = el => {
+  const k = el.dataset.k, [, min, max] = LOOK_NUMBERS[k] || [], n = Math.round(Number(el.value));
+  if (min == null || (el.value !== '' && !(n >= min && n <= max))) return;
+  editLook((s, node) => setLook(s, node, k, el.value === '' ? '' : n), {field: el, panels: false});
+};
+ON.change['st-look-sel'] = el => editLook((s, node) => setLook(s, node, el.dataset.k, el.value));
+ON.change['st-btn-dest'] = el => {
+  const e = elementEdit('button');
+  if (!e?.node.extra || bridgePage(e.pg)) return;
+  const content = extraContent(e.s, e.node.id);
+  if (el.value === 'link') content.url = content.url || ''; else delete content.url;
+  saveStudio(); studioRefresh();
+};
+ON.input['st-btn-url'] = el => {
+  const e = elementEdit('button');
+  if (!e || !isLinkButton(e.s, e.node)) return;
+  extraContent(e.s, e.node.id).url = el.value.trim();
+  saveStudio(el); refreshCanvas(); syncChrome();
+  const note = $('.st-url-note'); if (note) note.textContent = urlNote(el.value);
+};
+ON.change['st-graphic'] = el => {
+  const e = elementEdit('headline');
+  if (!e || !materializeElements(e.s, e.pg.type)) return;
+  const path = graphicPath(e.s, e.node), g = getPath(e.s.data, path);
+  storeOptional(e.s.data, path, el.value ? {...(g || {style: 'hosted', src: ''}), mode: el.value} : null);
+  saveStudio(); studioRefresh({left: false});
+};
+
 function extraInspectorFields(s, node) {
   const path = key => extraField(node.id, key), {t} = node;
-  const label = ELEMENTS[t].label;
+  const label = elementLabel(s, node);
   if (t === 'picture') {
     const field = SECTIONS.image.fields.find(f => f.k === 'style');
     return insField(s, field, path('style')) + imageMediaFields(s, extraField(node.id) + '.');
   }
   if (t === 'bullets') return insField(s, SECTIONS.bullets.fields.find(f => f.k === 'items'), path('items'));
   const kind = ELEMENTS[t].profile === 'body' ? 'rich' : t === 'headline' ? 'para' : 'text';
-  const hint = t === 'price' ? 'Checkout uses the product’s price.' : t === 'button' ?
+  const hint = t === 'price' ? 'Checkout uses the product’s price.' : t === 'button' && !isLinkButton(s, node) ?
     (bridgePage(curPage()) ? 'Opens the vendor’s approved product page.' : 'Opens checkout on this page.') : '';
   return insField(s, {kind, label, hint}, path('text'));
 }
@@ -408,7 +519,13 @@ function inspectorFields(s, reg, node = null) {
 }
 function insField(s, f, path = f.k) {
   const price = path === 'cta' || path === 'price' ? parsedHeroPrice(s, curPage().type) : null;
-  const val = path === 'trust' ? s.data.trust ?? DEFAULT_TRUST_LINE : path ? price?.[path === 'cta' ? 'label' : 'price'] ?? getPath(s.data, path) : undefined;
+  let val = path ? price?.[path === 'cta' ? 'label' : 'price'] ?? getPath(s.data, path) : undefined;
+  if (val === undefined && (path === 'trust' || s.type === 'guarantee')) {
+    const p = studioProduct(curPage()), terms = productTerms(p.id);
+    if (path === 'trust') val = trustLineFor(terms);
+    else if (path === 'heading') val = guaranteeTitle(terms);
+    else if (path === 'body') val = guaranteeBody(terms, p);
+  }
   if (path === 'price' && !price && !Object.hasOwn(s.data, 'price')) return '';
   const hint = f.hint ? `<small class="muted">${esc(f.hint)}</small>` : '';
   const dk = `data-k="${esc(path)}"`;
@@ -426,6 +543,10 @@ function insField(s, f, path = f.k) {
     }
     case 'import': return `<button type="button" class="st-ai" data-act="st-import">${icon('wand', 16)}<span><b>Write bullets with your own AI assistant</b><small>Get the skill, generate, paste back here</small></span></button>`;
     case 'image-media': return imageMediaFields(s);
+    case 'guarantee-terms': return guaranteeTermsFields(curPage());
+    case 'guarantee-wording': return ['heading', 'body', 'days'].some(k => Object.hasOwn(s.data, k))
+      ? `${btn('st-guar-follow', 'Use product wording', 'b-ghost b-sm')}<p class="fine">This section has its own words. Keep them consistent with the product guarantee.</p>`
+      : '<p class="fine">This section follows the product guarantee wording.</p>';
     case 'video-media': return videoMediaFields(s);
     case 'note': return `<p class="fine">${esc(f.text)}</p>`;
     case 'product': { const p = product(PAGE().product); return `<label class="fld"><span>Product</span><select disabled><option>${esc(p.name)} · $${p.price} one-time${p.plan ? ' · $' + p.plan + '/mo' : ''} (connected)</option></select></label>`; }
@@ -451,19 +572,20 @@ function videoMediaFields(s) {
     <p class="fine">With autoplay on, visitors may contact the video provider without pressing Play.</p>
     <div class="row-a media-actions">${btn('st-test-video', 'Test video', 'b-soft b-sm', s.id, parseVideo(s.data.url).error ? 'disabled' : '')}${btn('st-replace-media', 'Replace video', 'b-ghost b-sm', 'url')}${btn('st-remove-media', 'Remove video', 'b-ghost b-sm')}</div>`;
 }
-function imageMediaFields(s, prefix = '') {
+function imageMediaFields(s, prefix = '', {noAlt = false} = {}) {
   const media = prefix ? {type: 'image', data: getPath(s.data, prefix.slice(0, -1))} : s;
   const alt = {k: 'alt', kind: 'text', label: 'Alternative text'};
   if (!usesHostedImage(media)) return media.type === 'image' && media.data.style !== 'none' ? insField(s, alt, prefix + 'alt') : '';
   const size = {k: 'imageSize', kind: 'select', label: 'Image width', options: [['full', 'Full'], ['large', 'Large'], ['medium', 'Medium'], ['small', 'Small']]};
   const align = {k: 'imageAlign', kind: 'select', label: 'Image alignment', options: [['center', 'Center'], ['left', 'Left'], ['right', 'Right']]};
   return `${mediaUrlField(media, 'src', 'Image URL', prefix + 'src')}
-    <div class="checks">${toggle('st-media-toggle', media.data.decorative === true, 'Decorative image', 'decorative')}</div>
-    ${media.data.decorative === true ? '' : insField(s, alt, prefix + 'alt')}${insField(s, size, prefix + 'imageSize')}${insField(s, align, prefix + 'imageAlign')}
+    ${noAlt ? '' : `<div class="checks">${toggle('st-media-toggle', media.data.decorative === true, 'Decorative image', 'decorative')}</div>`}
+    ${noAlt || media.data.decorative === true ? '' : insField(s, alt, prefix + 'alt')}${insField(s, size, prefix + 'imageSize')}${insField(s, align, prefix + 'imageAlign')}
     <div class="row-a media-actions">${btn('st-replace-media', 'Replace image', 'b-soft b-sm', prefix + 'src')}${btn('st-remove-media', 'Remove image', 'b-ghost b-sm')}</div>`;
 }
 function selectedMedia() {
-  const s = SEL(), node = selectedElement();
+  const s = SEL(), node = selectedElement(), graphic = s && headlineGraphic(s, node);
+  if (graphic) return {media: {type: 'image', data: graphic}, prefix: graphicPath(s, node) + '.'};
   if (s && node?.extra && node.t === 'picture') return {media: {type: 'image', data: extraContent(s, node.id)}, prefix: extraField(node.id) + '.'};
   return {media: s, prefix: ''};
 }
@@ -629,7 +751,7 @@ ON.change['st-fsel'] = el => {
   const s = SEL(); if (!s) return;
   const k = el.dataset.k;
   setPath(s.data, k, el.value); saveStudio(); refreshCanvas();
-  if ((s.type === 'hero' && k === 'art') || (s.type === 'image' && k === 'style') || (k.startsWith(EXTRA_CONTENT + '.') && k.endsWith('.style'))) refreshPanels({left: false});
+  if (k === imageModeKey(s) || (k.startsWith(EXTRA_CONTENT + '.') && k.endsWith('.style'))) refreshPanels({left: false});
   else syncChrome();
 };
 ON.input['st-media-url'] = el => {
@@ -692,6 +814,22 @@ function colorTarget(kind, pg, sid) {
     };
   }
   const section = () => doc().sections.find(s => s.id === sid), s = section();
+  if (kind.startsWith('look-')) {
+    const key = kind.slice(5), id = selectedElement()?.id, node = () => elementById(section(), pg.type, id);
+    if (!s || !Object.hasOwn(LOOK_COLORS, key) || node()?.t !== 'button' || !materializeElements(s, pg.type)) return null;
+    const look = () => cleanLook(getPath(section().data, lookPathOf(section(), node())));
+    return {
+      set: v => setLook(section(), node(), key, v),
+      ui: {title: LOOK_COLORS[key], value: look()[key] || '', inherit: {label: 'Style default'},
+        presets: [{value: 'brand', label: 'Brand', css: brand}, {value: INK_LIGHT, label: 'White', css: INK_LIGHT}, {value: INK_DARK, label: 'Ink', css: INK_DARK}, ...BRANDS.map(c => ({value: c, label: c, css: c}))],
+        resolve: v => v === 'brand' ? brand : v || brand,
+        contrast: hex => {
+          const l = look(), solid = l.variant !== 'outline' && l.variant !== 'link', real = v => v === 'brand' ? brand : v;
+          const other = key === 'ink' ? (solid ? real(l.bg) || brand : pageBg) : key === 'bg' ? real(l.ink) || INK_LIGHT : pageBg;
+          return {ratio: contrastRatio(hex, other), min: key === 'border' ? 3 : 4.5, note: key === 'ink' ? 'with the button' : key === 'bg' ? 'with the button text' : 'against the page'};
+        }},
+    };
+  }
   if (kind !== 'sectionBg' || !s) return null;
   const sty = styleOf(s), lightOnly = s.type === 'checkout';
   const css = v => v === 'brand' ? brand : v === 'tint' ? mixHex(brand, '#ffffff', 0.1) : SEC_BG[v]?.[1];
@@ -1032,6 +1170,26 @@ Object.assign(ACT, {
   'st-sty': el => { const s = SEL(); if (!s) return; if (el.dataset.k === 'bg') setOpt(s, 'style', 'bgc', '', STYLE_DEFAULT); setOpt(s, 'style', el.dataset.k, el.dataset.v, STYLE_DEFAULT); saveStudio(); studioRefresh({left: false}); },
   'st-sty-t': el => { const s = SEL(); if (!s) return; const k = el.dataset.v; setOpt(s, 'style', k, !styleOf(s)[k], STYLE_DEFAULT); saveStudio(); studioRefresh({left: false}); },
   'st-mob': el => { const m = PAGE().mobile; m[el.dataset.v] = !m[el.dataset.v]; saveStudio(); studioRefresh(); },
+  'st-terms-on': () => {
+    const pg = curPage();
+    if (pg && changeTerms({enabled: !storedTerms(pg.draft.product).enabled})) studioRefresh();
+  },
+  'st-vendor-guarantee': () => {
+    const pg = curPage();
+    if (!bridgePage(pg) || !canEditPage(studioActor(), pg)) return;
+    if (pg.draft.vendorGuarantee) delete pg.draft.vendorGuarantee; else pg.draft.vendorGuarantee = true;
+    saveStudio(); studioRefresh({right: false});
+  },
+  'st-guar-follow': () => {
+    const s = SEL(); if (s?.type !== 'guarantee' || !canEditPage(studioActor(), curPage())) return;
+    for (const k of ['heading', 'body', 'days']) delete s.data[k];
+    RTE.cur = null; saveStudio(); studioRefresh();
+  },
+  'st-variant': el => editLook((s, node) => {
+    for (const k of [...Object.keys(LOOK_COLORS), 'bw']) setLook(s, node, k, '');   // a starter style begins from its own colours
+    setLook(s, node, 'variant', el.dataset.v === 'solid' ? '' : el.dataset.v);
+  }),
+  'st-look-reset': () => editLook((s, node) => storeOptional(s.data, lookPathOf(s, node), null)),
   'st-sync': () => { if (!bridgePage(curPage())) { PAGE().listingSync = !PAGE().listingSync; saveStudio(); refreshPanels({right: false}); } },
   'st-bump': () => { const s = SEL(); if (!s || s.type !== 'checkout' || bridgePage(curPage())) return; s.data.bump = !s.data.bump; saveStudio(); studioRefresh({left: false}); },
   'st-vis': el => { const [id, k] = el.dataset.v.split(':'); const s = secById(id); s.show[k] = !s.show[k]; saveStudio(); studioRefresh(); },
@@ -1103,8 +1261,9 @@ Object.assign(ACT, {
   'st-remove-media': () => {
     const {media: s} = selectedMedia(); if (!s) return;
     if (s.type === 'video') { s.data.url = ''; delete s.data.autoplay; }
+    else if (headlineGraphic(SEL(), selectedElement())) storeOptional(SEL().data, graphicPath(SEL(), selectedElement()), null);
     else if (usesHostedImage(s)) {
-      s.data[s.type === 'hero' ? 'art' : 'style'] = 'none';
+      s.data[imageModeKey(s)] = 'none';
       for (const k of ['src', 'alt', 'decorative', 'imageSize', 'imageAlign']) delete s.data[k];
     } else return;
     saveStudio(); studioRefresh({left: false});
@@ -1237,7 +1396,7 @@ function productBrief() {
       `Current bullets:\n${(g('bullets')?.items || []).map(b => '- ' + rtPlain(b)).join('\n')}`].join('\n');
   }
   return [`Product: Cutroom by Kite Studio`, `Price: $39 one-time, or $15/month`, `Who it is for: ${rtPlain(g('hero')?.eyebrow)}`, `Main promise: ${rtPlain(g('hero')?.headline)}`, `What it does: ${rtPlain(g('hero')?.sub)}`,
-    `Current bullets:\n${(g('bullets')?.items || []).map(b => '- ' + rtPlain(b)).join('\n')}`, `Guarantee: ${rtPlain(g('guarantee')?.heading) || 'none'}`].join('\n');
+    `Current bullets:\n${(g('bullets')?.items || []).map(b => '- ' + rtPlain(b)).join('\n')}`, `Guarantee: ${productTerms(doc.product).enabled ? guaranteeTitle(productTerms(doc.product)) : 'none'}`].join('\n');
 }
 function parseBullets(text) {
   const t = String(text || '').trim(); if (!t) return {format: 'empty', items: []};

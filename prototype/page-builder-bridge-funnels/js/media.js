@@ -66,8 +66,9 @@ function videoLinks(video, muted) {
   return {frame: frame.href, source: source.href};
 }
 
-const imageMode = s => s.type === 'hero' ? s.data.art : s.data.style;
-const usesHostedImage = s => ['hero', 'image'].includes(s.type) && imageMode(s) === 'hosted';
+const imageModeKey = s => s.type === 'hero' ? 'art' : s.type === 'guarantee' ? 'badge' : 'style';
+const imageMode = s => s.data[imageModeKey(s)];
+const usesHostedImage = s => ['hero', 'image', 'guarantee'].includes(s.type) && imageMode(s) === 'hosted';
 function mediaIssues(doc, pageType = 'sales') {
   const issues = [];
   const checkImage = s => {
@@ -85,7 +86,7 @@ function mediaIssues(doc, pageType = 'sales') {
       if (node.extra && node.t === 'picture') checkImage({type: 'image', data: extraContent(s, node.id)});
     }
   }
-  return issues;
+  return [...issues, ...graphicIssues(doc, pageType)];
 }
 
 function hostedPicture(s, context) {
