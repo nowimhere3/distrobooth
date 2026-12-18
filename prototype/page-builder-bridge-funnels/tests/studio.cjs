@@ -160,13 +160,13 @@ const PARTS = {
     ok('S: drag and drop reorders', (await types()).startsWith('hero,cta,video,faq,'), await types());
     await ev(`selectSection('benefits')`); await ev(`document.querySelector('.st-vp .sp-s.sel [data-act=st-dup]').click()`);
     const dup = await ev(`S.studio.sel`);
-    await ev(`(()=>{secById('${dup}').data.items[0].t='COPY';setOpt(secById('${dup}'),'style','bg','ink',STYLE_DEFAULT);save()})()`);
+    await ev(`(()=>{const f=document.querySelector('.st-right [data-k="items.0.t"]');f.value='COPY';f.dispatchEvent(new Event('input',{bubbles:true}));ACT['st-sty']({dataset:{k:'bg',v:'ink'}})})()`);
     ok('S: a duplicate is a deep, independent copy', dup !== 'benefits' && await ev(`secById('benefits').data.items[0].t!=='COPY'&&!secById('benefits').style`));
     const n = await ev(`PAGE().sections.length`), before = await types();
     await ev(`document.querySelector('.st-vp .sp-s.sel [data-act=st-del]').click()`);
     ok('S: delete removes the section', await ev(`PAGE().sections.length`) === n - 1 && await ev(`!secById('${dup}')`));
     await ev(`document.querySelector('#toast [data-act=st-undo-del]').click()`);
-    ok('S: undo puts it back in place with its content', await types() === before && await ev(`secById('${dup}').data.items[0].t`) === 'COPY');
+    ok('S: undo puts it back in place with its content', await types() === before && await ev(`secById('${dup}').data.items[0].t === 'COPY' && secById('${dup}').style.bg === 'ink'`));
     await ev(`selectSection('checkout');document.querySelector('.st-vp .sp-s.sel [data-act=st-dup]').click()`);
     ok('S: the checkout cannot be duplicated', await ev(`PAGE().sections.filter(s=>s.type==='checkout').length`) === 1);
 
@@ -188,7 +188,7 @@ const PARTS = {
     await ev(`selectSection('hero')`); await ev(`document.querySelector('.st-scroll').scrollTop=0`);
     await ev(`selectSection('bullets');document.querySelector('.st-scroll').scrollTop=document.querySelector('.st-vp .sp-bullets').offsetTop*(+document.querySelector('.st-vp').dataset.z)-40`); await sleep(60);
     await clickOn('.st-vp .sp-bullets .sp-bul li span', {n: 1});
-    ok('S: clicking text selects its section without moving the cursor away', await ev(`S.studio.sel==='bullets'&&document.activeElement.dataset.k==='items.1'&&document.querySelector('.ins-h b').textContent==='Bullet points'`));
+    ok('S: clicking bullet text selects the list in its section without moving the cursor away', await ev(`S.studio.sel==='bullets'&&S.studio.el==='items'&&document.activeElement.dataset.k==='items.1'&&document.querySelector('.st-element-crumb b').textContent==='Bullet list'`));
     await key('End'); await key('Enter'); await type('Typed bullet');
     ok('S: Enter adds the next bullet', await ev(`secById('bullets').data.items[2]`) === 'Typed bullet' && await ev(`secById('bullets').data.items.length`) === 7);
     await ev(`secById('bullets').data.items[2]='';save();refreshCanvas();focusField('bullets','items.2')`); await key('Backspace');

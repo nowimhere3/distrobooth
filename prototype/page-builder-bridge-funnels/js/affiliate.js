@@ -65,7 +65,7 @@ function studioSectionDefaults(type, p, bridge) {
   return data;
 }
 function createBridgePage(pid, template, actor) {
-  const p = product(pid), t = Object.hasOwn(BRIDGE_TEMPLATES, template) && BRIDGE_TEMPLATES[template];
+  const p = product(pid), t = PAGE_TYPES.bridge.templates.includes(template) && BRIDGE_TEMPLATES[template];
   if (actor?.role !== 'affiliate' || actor.id !== activeAffiliate().id || !p || !t) return null;
   const baseSlug = p.id + '-' + template;
   let slug = baseSlug, n = 2;
@@ -75,6 +75,7 @@ function createBridgePage(pid, template, actor) {
   doc.slug = slug;
   doc.listingSync = false;
   doc.mobile.stickyBar = false;
+  doc.disclosure = defaultBridgeDisclosure(actor.id);
   doc.sections = [
     sec('hero', {eyebrow: t.name, headline: p.name, sub: '[Write a short introduction in your own words]', cta: 'Visit the product page', art: 'product'}),
     ...t.sections(p),
@@ -86,19 +87,28 @@ function createBridgePage(pid, template, actor) {
   g.order.push(id);
   return pg;
 }
+function defaultBridgeDisclosure(affiliateId) {
+  return {text: `${findAffiliate(affiliateId).name} may earn a commission if you buy through the links on this page.`, nearButtons: false};
+}
+function bridgeDisclosureText(doc, pg) {
+  const text = typeof doc.disclosure?.text === 'string' ? doc.disclosure.text.trim() : '';
+  return text || defaultBridgeDisclosure(pg.owner.id).text;
+}
 function bridgeChecks(doc, pg) {
   const issues = [];
   if (!product(pg.productId) || doc.product !== pg.productId || doc.slug !== pg.slug) {
     issues.push({id: 'bridge-product', text: 'The associated product and page address are locked.', fix: 'Restore a valid revision or create a new bridge page.'});
   }
-  if (doc.sections.some(s => !SECTIONS[s.type]?.pageTypes.includes('bridge'))) {
+  if (doc.sections.some(s => !pageAllowsSection('bridge', s.type))) {
     issues.push({id: 'bridge-section', text: 'This page contains a section that affiliates cannot publish.', fix: 'Remove the unsupported section.'});
   }
-  const buttons = doc.sections.filter(s => (s.type === 'hero' && String(s.data.cta || '').trim()) || (s.type === 'cta' && String(s.data.button || '').trim()));
-  if (!['d', 'm'].every(v => buttons.some(s => s.show[v]))) {
-    issues.push({id: 'bridge-cta', text: 'A product button needs readable text and must appear on each screen size.', fix: 'Show a Hero or Call to action with button text on Desktop and Phone.'});
+  if (!['d', 'm'].every(v => doc.sections.some(s => s.show[v] && pageAllowsSection('bridge', s.type) && authoredDestination(s, 'bridge', v)))) {
+    issues.push({id: 'bridge-cta', text: 'Each screen size needs a visible link to the vendor product.', fix: 'Show a product button or use Vendor product page when adding a text link on Desktop and Phone.'});
   }
-  const notes = templateNotes(doc);
+  if (doc.disclosure && (typeof doc.disclosure.text !== 'string' || !doc.disclosure.text.trim())) {
+    issues.push({id: 'bridge-disclosure', text: 'Add wording for your affiliate disclosure.', fix: 'Explain the relationship in the Disclosure panel.'});
+  }
+  const notes = templateNotes(doc, 'bridge');
   if (notes.length) issues.push({id: 'template-notes', text: `Unwritten [bracketed] notes are still on this page: ${[...new Set(notes)].join(', ')}.`, fix: 'Replace the notes with your own words or remove those sections.'});
   return issues;
 }
@@ -143,7 +153,7 @@ route('a/home', () => {
     <form class="af-product" data-on="af-promote"><label class="fld"><span>Choose a product to promote</span><select name="product">${DEMO.CATALOG.map(p => `<option value="${p.id}">${esc(p.name)} · ${esc(p.maker)}</option>`).join('')}</select></label><button class="btn b-primary">Promote product ${icon('right', 15)}</button></form>
     </header><section class="af-pages"><h2>My bridge pages</h2>${pages.length ? pages.map(pg => {
       const p = product(pg.productId), state = pageState(pg), rev = publishedRev(pg);
-      return `<article class="af-card af-page"><div class="af-page-top"><div><small>${esc(p.name)} · ${esc(BRIDGE_TEMPLATES[pg.template.id].name)}</small><h3>${esc(pg.draft.sections.find(s => s.type === 'hero')?.data.headline || p.name)}</h3></div><span class="af-state af-${state}">${PAGE_STATE_LABEL[state]}</span></div>
+      return `<article class="af-card af-page"><div class="af-page-top"><div><small>${esc(p.name)} · ${esc(BRIDGE_TEMPLATES[pg.template.id].name)}</small><h3>${esc(rtPlain(pg.draft.sections.find(s => s.type === 'hero')?.data.headline) || p.name)}</h3></div><span class="af-state af-${state}">${PAGE_STATE_LABEL[state]}</span></div>
         <div class="row-a">${a(affiliateEditorPath(pg), 'Edit in Studio', 'btn b-brand b-sm')}${a(bridgePath(pg) + '?preview=1', 'Preview draft', 'btn b-ghost b-sm')}${rev ? a(bridgePath(pg), 'View published page', 'btn b-ghost b-sm') : ''}</div>
         ${rev ? copyPromotion(bridgePath(pg), 'Public promotional link') : '<p class="fine">Publish from Studio to get a public promotional link.</p>'}</article>`;
     }).join('') : '<p class="af-empty">Your pages will appear here when you create a draft.</p>'}</section>`);

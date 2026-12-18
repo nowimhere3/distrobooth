@@ -115,7 +115,7 @@ node prototype/page-builder-bridge-funnels/tests/regression.cjs      # 206 earli
 
 `studio.cjs` with no argument runs all 163. Set `CHROME=` if Chrome or Edge is not found.
 
-**Limits:** headlines, buttons and list items (bullets, benefits, quotes, FAQ) are plain text styled by the page design. Images use built-in product art and video is a placeholder (no uploads or embeds). One sales page per product, as before. Checkout is inert inside the Studio. Undo covers text while you are editing it and the last deleted section, not every change. The Studio is usable on a phone but designed for a desktop window. Everything is stored in this browser only.
+**Limits:** headlines, buttons and list items (bullets, benefits, quotes, FAQ) are plain text styled by the page design. One sales page per product, as before. Checkout is inert inside the Studio. Undo covers text while you are editing it and the last deleted section, not every change. The Studio is usable on a phone but designed for a desktop window. Everything is stored in this browser only.
 
 **Not in this Play:** affiliate bridge pages, JV pages, funnels, timed video reveals, subscription trials, affiliate pixels, Simple/Advanced modes.
 
@@ -133,12 +133,49 @@ node prototype/page-builder-bridge-funnels/tests/regression.cjs      # 206 earli
 Open **Affiliate** in the prototype bar or choose **Promoting → Get link** in the marketplace. Select a product to copy a direct link or create a **Product review**, **Video-led recommendation**, or **Bonus-led recommendation**. The two named demo affiliates are selectable personas for testing page ownership in the same browser.
 
 - The workspace lists each persona’s pages and their draft or published status. Pages have a locked product and use the existing Studio, rich text, preview, and revision history. Publish directly from Studio after replacing the bracketed prompts. Published links use `#/go/:affiliate/:slug` and render the selected live revision. Editing or restoring a draft leaves that revision intact.
-- The shared renderer places a fixed affiliate disclosure ahead of all sections. Product buttons and **Vendor product page** rich-text links take visitors to the product’s published sales page or marketplace listing. Bridge pages have no checkout, listing sync, or editable purchase destination.
+- Product buttons and **Vendor product page** rich-text links take visitors to the product’s published sales page or marketplace listing. Bridge pages have no checkout, listing sync, or editable purchase destination.
 - Direct and bridge redirects record the last valid product-specific affiliate touch in the browser tab for up to 30 days. A qualifying first simulated order snapshots the affiliate, product and mode, plus the bridge page ID when applicable. Self-referrals and repeat buyers do not receive a snapshot. Participant rewards and the existing checkout quote are separate.
-- Product art and gradients work as before. Video stays a labelled placeholder and bonus blocks describe affiliate-provided content. Hosted images, uploads, real video playback, verified bonus delivery, refunds and commissions require later work.
-- These are client-side prototype controls with simulated personas. Bridge links open pages in the browser profile where the revision was saved. Shared publishing, authenticated access, and server-verified attribution require a backend. The disclosure demonstrates fixed placement and wording for the prototype.
+- Bonus blocks describe affiliate-provided content. Verified bonus delivery, refunds and commissions require later work.
+- These are client-side prototype controls with simulated personas. Bridge links open pages in the browser profile where the revision was saved. Shared publishing, authenticated access, and server-verified attribution require a backend.
 
 Run `node prototype/page-builder-bridge-funnels/tests/affiliate.cjs` from `distrobooth-main` for the repeatable affiliate browser checks. Review the [desktop and mobile screenshots](screenshots/affiliate-bridge-pages/).
+
+## Universal Studio Working Media
+
+Serve `distrobooth-main` over loopback HTTP with `python -m http.server 8080 --bind 127.0.0.1`. Open [seller Studio](http://127.0.0.1:8080/prototype/page-builder-bridge-funnels/index.html#/seller/studio) or [Affiliate workspace](http://127.0.0.1:8080/prototype/page-builder-bridge-funnels/index.html#/a/home). Start or open a bridge draft to use the same Studio.
+
+- Select a **Video** section, paste a YouTube, Vimeo or Loom HTTPS video link, then select **Test video**. Existing video captions stay editable. The canvas shows a local cover and Test opens a separate player. With autoplay off, draft previews and published pages contact the provider only after Play. Optional autoplay starts muted after more than half of a cover becomes visible, once per rendered page. Reduced-motion visitors keep the cover. Provider permissions and browser policy can still affect playback.
+- Select an **Image** section or **Headline**, choose **Hosted image**, and paste a direct HTTPS image URL. Enter alternative text or choose **Decorative image**, then set width and alignment. Images preserve their aspect ratio, load lazily, and omit the referrer. If the host rejects the request, the public page shows the alternative text. Built-in art and gradients remain available.
+- Publish to apply media changes to the live revision. Draft replacements and removals leave earlier revisions intact. The provider must allow embedding. Use HTTP on localhost for testing, since YouTube requires an identifying referrer and file URLs do not provide one. Native uploads remain outside this prototype.
+- Run `node tests/media.cjs` from this prototype folder for intercepted browser coverage. Run `node tests/capture-baseline.cjs - screenshots/working-media/baseline-defcb45` to compare the seeded and starter views to the checkpoint. To capture a new baseline, pass an output directory instead of `-` and omit the comparison directory.
+
+## Universal Studio Simpler Defaults
+
+- New sales pages, all four sales starters, and newly inserted checkout sections start in **Single column**. The checkout inspector still offers the two-column layout. Seeded pages and saved checkout choices keep their layout.
+- Bridge pages start with a small footer disclosure. In Studio, open **Disclosure** to write your own wording and optionally repeat it near product buttons. The footer lives outside the page outline. An older published bridge keeps its top disclosure until you republish. Use wording and placement that clearly explain the relationship where readers can see it.
+- A bridge can publish with a visible product button or a rich-text **Vendor product page** link on each device. The vendor destination still comes from the associated product. The Headline field formerly shown as “Eyebrow” is now **Small heading**.
+- Under **Design**, select a **Font pairing** or choose **Heading font** and **Body font** separately. Presets replace both selections. The page uses local system fonts and a previously saved pairing keeps its original appearance.
+
+Run `node tests/defaults.cjs` from this prototype folder for the focused checks. Run `node tests/capture-baseline.cjs - screenshots/working-media/baseline-defcb45 --existing` to compare seeded pages and legacy bridge fixtures to the checkpoint. The all-starters comparison also shows the intentional new checkout and disclosure defaults.
+
+## Universal Studio Individual Elements
+
+Open a seller or affiliate page in Studio and click a **Headline**, **Call to action**, **Text**, **Image**, or **Bullet points** element. The inspector breadcrumb shows its section and element. Click the parent in the breadcrumb or press Escape to step out of text editing and then return to section selection.
+
+- Use **Up**, **Down**, or **Remove** in the element inspector. In a Headline section, you can select a dollar amount after the middle dot in a button label. Removing this promotional text leaves the checkout quote unchanged. Checkout remains one protected component.
+- Structural edits store the versioned arrangement only for the edited section. Existing pages, published revisions, and sections with no arrangement keep their prior rendering. **Restore original layout** restores the order of remaining elements. Undo a removal to recover the removed content.
+- **Undo** and **Redo** keep up to 50 draft edits per page in the current editor session. Text entry in one field groups into one step. Text fields retain their own undo shortcuts, and the page-level shortcuts work outside text fields. A full browser reload starts a fresh history.
+- Videos, benefits, testimonials, FAQs, guarantees, affiliate bonuses, and checkout still use section-level tools. Links inside rich text and individual bullet items retain their existing editing controls.
+
+Run `node tests/elements.cjs` from this prototype folder. The suite compares the legacy and materialized arrangements at 1280 px and 390 px. Use `node tests/capture-baseline.cjs - screenshots/individual-elements/baseline-build-2` to compare untouched pages with the post-Build-2 baseline.
+
+## Universal Studio Text Formatting
+
+- Open seller Studio at `#/seller/studio` or open an owned page from `#/a/home`. Click authored text on the canvas. Select words for bold, italic, underline, highlight or color. Set size for the field by placing the caret without selecting text. The largest sizes, 60 and 72, scale down in the phone layout. Clear formatting removes styling and keeps semantic product links.
+- Headings, small headings, button labels, promotional prices, trust lines, bullets, captions, testimonials and the checkout heading use single-line editing. Body copy, subheadlines, benefit descriptions, FAQ answers, guarantees and bonuses also support paragraph styles, lists and links. The checkout quote, payment controls and buyer fields remain protected.
+- **Save draft** confirms the browser stored the draft. Edits also save automatically. **Preview draft** displays the draft and **Publish** creates a public revision. Saving keeps the editor selection, scroll and undo history in the current tab.
+
+From the prototype folder, run `node tests/formatting.cjs` for the focused checks. Add `--screenshots screenshots/universal-text` to capture examples. Run `node tests/capture-baseline.cjs - screenshots/universal-text/baseline-build-3` to compare untouched pages and starter templates at 1280 px and 390 px.
 
 ## Commercial decisions and remaining scope
 
@@ -164,7 +201,7 @@ A connected, zero-dependency static prototype exploring DistroBooth's next produ
 
 - **Existing demo untouched:** `site/`, `tests/`, `tools/`, `docs/` and the original V2 prototype are unmodified. Links from the prototype to the existing demo (`../../site/index.html`) open in a new tab when served from the `distrobooth-main` root.
 - **Isolated browser state:** The prototype uses `localStorage["distrobooth.proto.pbbf.v1"]` for shared demo data and session storage for per-tab Studio and affiliate context, with in-memory fallbacks. It never reads or mutates `marketplace.lab.v2`. Use **Prototype → Reset** (two-click confirm) in the top bar to restore the initial state.
-- **100% fictional & offline:** Every person, order, email, click, and reward is generated deterministically in `js/data.js` from a fixed seed (`0x5eed1216`, anchored to `2026-12-16` UTC). Zero network calls, third-party fonts, external images, payments, emails, or live tracking occur.
+- **Fictional commerce:** The seed data is generated in `js/data.js` (seed `0x5eed1216`, anchored to `2026-12-16` UTC). Default pages and templates make no external requests. An authored hosted image requests its source, and video playback or enabled autoplay contacts its provider. Payments, emails, and commerce tracking are simulated.
 - **Unfound skill file surfaced plainly:** Step 1 of the Studio's **Import bullets** modal explicitly notes that the original marketing bullet-point skill file was not present in this repository rather than inventing its contents.
 
 ## Run locally

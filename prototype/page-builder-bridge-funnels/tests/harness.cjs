@@ -25,15 +25,18 @@ async function launch() {
   for (let i = 0; i < 100 && !tabs?.length; i++) { try { const port = fs.readFileSync(portFile, 'utf8').split('\n')[0]; tabs = (await (await fetch(`http://127.0.0.1:${port}/json`)).json()).filter(t => t.type === 'page'); } catch { /* starting */ } if (!tabs?.length) await sleep(100); }
   const ws = new WebSocket(tabs[0].webSocketDebuggerUrl);
   await new Promise(r => { ws.onopen = r; });
-  let id = 0; const pend = new Map(), errors = [], reqs = [];
+  let id = 0; const pend = new Map(), errors = [], reqs = [], listeners = new Map();
   ws.onmessage = m => {
     const d = JSON.parse(m.data);
     if (d.id && pend.has(d.id)) { pend.get(d.id)(d); pend.delete(d.id); }
     else if (d.method === 'Runtime.exceptionThrown') errors.push(d.params.exceptionDetails.exception?.description || d.params.exceptionDetails.text);
     else if (d.method === 'Runtime.consoleAPICalled' && d.params.type === 'error') errors.push('console.error: ' + d.params.args.map(a => a.value ?? a.description).join(' '));   // action errors are caught and logged by core.js
     else if (d.method === 'Network.requestWillBeSent') reqs.push(d.params.request.url);
+    listeners.get(d.method)?.(d.params, d.sessionId);
   };
-  const send = (method, params = {}) => new Promise(r => { const i = ++id; pend.set(i, r); ws.send(JSON.stringify({id: i, method, params})); });
+  const send = (method, params = {}, sessionId) => new Promise(r => {
+    const i = ++id; pend.set(i, r); ws.send(JSON.stringify({id: i, method, params, sessionId}));
+  });
   const ev = async expr => { const r = await send('Runtime.evaluate', {expression: expr, returnByValue: true, awaitPromise: true}); if (r.result.exceptionDetails) throw new Error(expr.slice(0, 160) + ' -> ' + r.result.exceptionDetails.exception?.description); return r.result.result.value; };
   for (const d of ['Runtime', 'Page', 'Network']) await send(d + '.enable');
   await send('Emulation.setFocusEmulationEnabled', {enabled: true});
@@ -63,13 +66,17 @@ async function launch() {
   };
   const results = [];
   const ok = (name, pass, info) => { results.push([!!pass, name, info]); console.log(`${pass ? 'PASS' : 'FAIL'}  ${name}${!pass && info != null ? '  [' + String(info).slice(0, 500) + ']' : ''}`); };
-  const finish = async () => {
-    ok('zero uncaught exceptions or logged errors', errors.length === 0, errors.join(' | '));
-    const out = reqs.filter(u => !u.startsWith(origin) && !/^(data|about|blob):/.test(u)); ok('no requests outside the local test server', out.length === 0, out.join(', '));
-    const good = results.filter(r => r[0]).length; console.log(`\n${good}/${results.length} passed`);
+  const close = async () => {
     ws.close(); ch.kill(); server.close(); await sleep(150); try { fs.rmSync(prof, {recursive: true, force: true}); } catch { /* browser still closing */ }
+  };
+  const finish = async ({intercepted = new Set()} = {}) => {
+    ok('zero uncaught exceptions or logged errors', errors.length === 0, errors.join(' | '));
+    const out = reqs.filter(u => !u.startsWith(origin) && !/^(data|about|blob):/.test(u) && !intercepted.has(u)); ok('no requests outside the local test server', out.length === 0, out.join(', '));
+    const good = results.filter(r => r[0]).length; console.log(`\n${good}/${results.length} passed`);
+    await close();
     process.exit(good === results.length ? 0 : 1);
   };
-  return {ev, send, size, open, fresh, reload, key, type, clickOn, ok, finish, sleep, errors, CTRL, SHIFT};
+  const on = (method, listener) => listeners.set(method, listener);
+  return {ev, send, on, size, open, fresh, reload, key, type, clickOn, ok, finish, close, sleep, errors, CTRL, SHIFT};
 }
 module.exports = {launch};

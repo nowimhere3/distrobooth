@@ -52,7 +52,10 @@ try {
   const saved = JSON.parse(localStorage.getItem(STORE_KEY) || 'null');
   if (saved && saved.v === 1) S = {...fresh(), ...saved, participant: {...fresh().participant, ...saved.participant}, studio: {...fresh().studio, ...saved.studio}};
 } catch { /* temporary in-memory state */ }
-function save() { try { localStorage.setItem(STORE_KEY, JSON.stringify(S)); } catch { /* ignore */ } }
+function save() {
+  try { localStorage.setItem(STORE_KEY, JSON.stringify(S)); return true; }
+  catch { return false; }
+}
 function resetDemo() { S = fresh(); clearAffiliateSession(); save(); location.hash = '#/hub'; render(); if (typeof forgetStudioViews === 'function') forgetStudioViews(); toast('Prototype demo reset'); }
 
 // Re-apply simulated session activity into the demo record set so every view agrees.

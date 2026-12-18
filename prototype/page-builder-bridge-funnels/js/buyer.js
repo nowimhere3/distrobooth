@@ -114,12 +114,12 @@ const badgeMini = p => `<span class="badge sm" style="background:${p.color}">${e
 ACT.scroll = el => { const t = document.getElementById(el.dataset.v); t?.scrollIntoView({behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'start'}); t?.querySelector('input,button')?.focus({preventScroll: true}); };
 
 /* =========================== CHECKOUT (shared by listing + hosted page) =========================== */
-function checkoutBlock(p, {theme = 'light', heading = 'Complete your order', layout = 'stack', bumpOn = true} = {}) {
+function checkoutBlock(p, {theme = 'light', heading = 'Complete your order', layout = 'stack', bumpOn = true, editorId} = {}) {
   const ck = session(p), o = offerOf(p), q = quote(p), r = R(), pid = `data-pid="${p.id}"`;
-  const opts = esc(JSON.stringify({theme, heading, layout, bumpOn}));
+  const opts = esc(JSON.stringify({theme, heading, layout, bumpOn, editorId}));
   return `<div class="ck ck-${theme} ck-${layout}" data-ck="${p.id}" data-opts="${opts}">
     <div class="ck-form">
-      <h2 class="ck-h">${esc(heading)}</h2>
+      ${edText({edit: !!editorId}, {id: editorId}, 'heading', heading, 'h2', 'ck-h', 'Checkout heading')}
       ${o.plans.month ? `<fieldset class="ck-plans"><legend>Choose a plan</legend>
         <label class="ck-plan"><input type="radio" name="ck-plan-${p.id}" value="once" data-fk="plan-once" ${pid} data-on="ck-plan" ${ck.plan !== 'month' ? 'checked' : ''}><span><b>One-time license</b><small>Pay once, keep it</small></span><em>${usdC(o.plans.once.cents)}</em></label>
         <label class="ck-plan"><input type="radio" name="ck-plan-${p.id}" value="month" data-fk="plan-month" ${pid} data-on="ck-plan" ${ck.plan === 'month' ? 'checked' : ''}><span><b>Monthly</b><small>Cancel anytime</small></span><em>${usdC(o.plans.month.cents)}/mo</em></label></fieldset>` : ''}

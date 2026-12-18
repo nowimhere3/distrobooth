@@ -3,7 +3,8 @@
 
    MODEL (stored in page drafts, frozen into published revisions; never HTML):
      {rt: 1, blocks: [{t: 'p'|'h2'|'h3'|'li', list?: 'ul'|'ol', align?: 'center'|'right', runs: [Run]}]}
-     Run = {text, b?, i?, u?, color?, font?, size?, link?} | {br: 1}
+     Run = {text, b?, i?, u?, hl?, color?, font?, size?, link?} | {br: 1}
+   Line fields use the same model with one paragraph and no links or lists.
    - Rendering escapes every string and re-validates every attribute, so stored content can never inject markup.
    - The editor's DOM is only ever *read* through rtParse(), an allowlist parser: unknown elements keep their text,
      scripts/embeds/images/forms are dropped, links must be https://, mailto: or '@checkout' (this page's checkout).
@@ -19,7 +20,7 @@ const FONTS = {
   mono: ['Typewriter', 'ui-monospace,"Cascadia Code","Source Code Pro",Menlo,Consolas,monospace', 'ui-monospace,"Cascadia Code","Source Code Pro",Menlo,Consolas,monospace'],
 };
 const PAGE_FONTS = ['sans', 'editorial', 'rounded', 'classic', 'humanist'];   // font pairs offered for a whole page
-const RT_SIZES = [12, 14, 16, 18, 20, 24, 30, 36, 48];
+const RT_SIZES = [12, 14, 16, 18, 20, 24, 30, 36, 48, 60, 72];
 const RT_COLORS = [['Ink', '#19181e'], ['Slate', '#595763'], ['Brand', 'brand'], ['Terracotta', '#c43c20'], ['Amber', '#a86400'], ['Green', '#136847'], ['Teal', '#0f6f78'], ['Blue', '#2a58bc'], ['Violet', '#5c49cb'], ['Plum', '#834184'], ['White', '#ffffff']];
 const RT_STYLES = [['p', 'Normal text'], ['h2', 'Heading'], ['h3', 'Subheading']];
 const HEX = /^#[0-9a-f]{6}$/;
@@ -58,19 +59,20 @@ function sizeOf(v) {
   return RT_SIZES.reduce((best, z) => Math.abs(z - n) < Math.abs(best - n) ? z : best, RT_SIZES[0]);
 }
 // Large sizes shrink with the page container so phones never overflow.
-const sizeCss = n => n <= 20 ? n + 'px' : `min(${n}px, ${(n / 4.2).toFixed(2)}cqi)`;
+const sizeCss = n => n <= 20 ? n + 'px' : `min(${n}px, ${(n > 48 ? n / 6.3 : n / 4.2).toFixed(2)}cqi)`;
 
 /* ---------- model helpers ---------- */
 const isRich = v => !!v && typeof v === 'object' && v.rt === 1 && Array.isArray(v.blocks);
 const runLen = r => r.br ? 0 : r.text.length;
 const blockLen = b => b.runs.reduce((n, r) => n + runLen(r), 0);
-const MARKS = ['b', 'i', 'u', 'color', 'font', 'size', 'link'];
+const MARKS = ['b', 'i', 'u', 'hl', 'color', 'font', 'size', 'link'];
 const sameMarks = (a, b) => !a.br && !b.br && MARKS.every(k => (a[k] ?? null) === (b[k] ?? null));
 function cleanRun(r) {
   const o = {text: r.text};
   if (r.b) o.b = 1; if (r.i) o.i = 1; if (r.u) o.u = 1;
+  if (r.hl) o.hl = 1;
   if (r.color && colorOK(r.color)) o.color = r.color;
-  if (r.font && FONTS[r.font]) o.font = r.font;
+  if (r.font && Object.hasOwn(FONTS, r.font)) o.font = r.font;
   if (r.size && RT_SIZES.includes(r.size)) o.size = r.size;
   if (r.link && safeHref(r.link)) o.link = safeHref(r.link);
   return o;
@@ -84,9 +86,9 @@ function normBlock(b) {
     if (last && sameMarks(last, c)) last.text += c.text; else runs.push(c);
   }
   while (runs.length && runs[runs.length - 1].br) runs.pop();   // trailing <br> is only the editor's placeholder
-  const o = {t: ['p', 'h2', 'h3', 'li'].includes(b.t) ? b.t : 'p', runs};
+  const o = {t: ['p', 'h2', 'h3', 'li'].includes(b?.t) ? b.t : 'p', runs};
   if (o.t === 'li') o.list = b.list === 'ol' ? 'ol' : 'ul';
-  if (b.align === 'center' || b.align === 'right') o.align = b.align;
+  if (['left', 'center', 'right'].includes(b?.align)) o.align = b.align;
   return o;
 }
 function rtNorm(doc) {
@@ -110,11 +112,45 @@ function rtCompact(doc) {
   return plain ? doc.blocks.map(b => b.runs[0].text).join('\n\n') : doc;
 }
 function rtPlain(v) {
-  if (!isRich(v)) return String(v ?? '');
-  return v.blocks.map(b => b.runs.map(r => r.br ? '\n' : r.text).join('')).join('\n\n');
+  if (!isRich(v)) return typeof v === 'string' || typeof v === 'number' ? String(v) : '';
+  return v.blocks.map(b => normBlock(b).runs.map(r => r.br ? '\n' : r.text).join('')).join('\n\n');
 }
-const rtLinks = v => isRich(v) ? v.blocks.flatMap(b => b.runs.filter(r => r.link).map(r => r.link)) : [];
+const rtLinks = v => isRich(v) ? v.blocks.flatMap(b => normBlock(b).runs.filter(r => r.link).map(r => r.link)) : [];
 const rtHasCheckoutLink = v => rtLinks(v).includes('@checkout');
+function rtLineDoc(v) {
+  if (!isRich(v)) return rtNorm({blocks: [{t: 'p', runs: [{text: rtPlain(v).replace(/[\r\n]+/g, ' ')}]}]});
+  const blocks = v.blocks.map(normBlock), runs = [];
+  blocks.forEach((block, i) => {
+    if (i) runs.push({text: ' '});
+    for (const run of block.runs) {
+      if (run.br) runs.push({text: ' '});
+      else {
+        const {link, ...lineRun} = run;
+        runs.push({...lineRun, text: run.text.replace(/[\r\n]+/g, ' ')});
+      }
+    }
+  });
+  return rtNorm({blocks: [{t: 'p', runs, align: blocks[0]?.align}]});
+}
+function rtLineCompact(doc) {
+  const b = rtLineDoc(doc).blocks[0];
+  if (!b) return '';
+  return b.align || b.runs.some(r => MARKS.some(k => r[k] != null)) ? {rt: 1, blocks: [b]} : rtPlain({rt: 1, blocks: [b]});
+}
+function rtReplaceLine(old, value) {
+  if (!isRich(old)) return value;
+  const b = rtLineDoc(old).blocks[0];
+  if (!b) return value;
+  const previous = rtPlain({rt: 1, blocks: [b]});
+  let start = 0, end = previous.length, nextEnd = value.length;
+  while (start < end && previous[start] === value[start]) start++;
+  while (end > start && nextEnd > start && previous[end - 1] === value[nextEnd - 1]) { end--; nextEnd--; }
+  const marks = runAtCaret(b, start);
+  const first = splitRunsAt(b, start), last = splitRunsAt(b, end);
+  const replacement = nextEnd > start ? [{...marks, text: value.slice(start, nextEnd)}] : [];
+  b.runs.splice(first, last - first, ...replacement);
+  return rtLineCompact({rt: 1, blocks: [b]});
+}
 // Template helper: p('Hello ', {text: 'world', b: 1}) etc.
 function rt(...blocks) { return rtNorm({blocks: blocks.map(b => ({...b, runs: b.runs.map(r => typeof r === 'string' ? {text: r} : r)}))}); }
 
@@ -124,12 +160,13 @@ function rtRunHTML(r, ctx) {
   let h = esc(r.text);
   const st = [];
   if (r.color && colorOK(r.color)) st.push('color:' + (r.color === 'brand' ? 'var(--brand)' : r.color));
-  if (r.font && FONTS[r.font]) st.push('font-family:' + FONTS[r.font][1]);
+  if (r.font && Object.hasOwn(FONTS, r.font)) st.push('font-family:' + FONTS[r.font][1]);
   if (r.size && RT_SIZES.includes(r.size)) st.push('font-size:' + sizeCss(r.size));
   if (st.length) h = `<span style="${esc(st.join(';'))}">${h}</span>`;
   if (r.u) h = `<u>${h}</u>`;
   if (r.i) h = `<em>${h}</em>`;
   if (r.b) h = `<strong>${h}</strong>`;
+  if (r.hl) h = `<mark class="rt-highlight">${h}</mark>`;
   const href = r.link && safeHref(r.link);
   if (href) {
     if (href === '@checkout') {
@@ -139,6 +176,9 @@ function rtRunHTML(r, ctx) {
   }
   return h;
 }
+const rtLineHTML = v => isRich(v) ? (rtLineDoc(v).blocks[0]?.runs || []).map(r => rtRunHTML(r, {})).join('') : esc(rtPlain(v));
+const rtLineAlign = v => isRich(v) ? rtLineDoc(v).blocks[0]?.align : undefined;
+const rtLineAttr = v => rtLineAlign(v) ? ` data-rt-align="${rtLineAlign(v)}"` : '';
 function rtHTML(v, ctx = {}) {
   const doc = rtDoc(v), out = [];
   let list = null;
@@ -168,6 +208,7 @@ function marksOf(el, m, pending) {
   if (t === 'B' || t === 'STRONG') o.b = 1;
   if (t === 'I' || t === 'EM') o.i = 1;
   if (t === 'U' || t === 'INS') o.u = 1;
+  if (t === 'MARK') o.hl = 1;
   if (t === 'A') { const h = safeHref(el.getAttribute('href')); if (h) o.link = h; else delete o.link; }
   if (t === 'FONT') {
     const c = normColor(el.getAttribute('color')); if (c) o.color = c;
@@ -191,11 +232,12 @@ function marksOf(el, m, pending) {
    Block element -> {b}; text node -> {b, start}. Offsets count characters only (a <br> counts as 0 in both). */
 function rtParse(root, pending = {}) {
   const blocks = [], map = new Map();
+  const line = root.hasAttribute('data-rt-line');
   let cur = null;
   const open = (t, el, list, al) => {
     cur = {t, runs: [], _len: 0};
     if (t === 'li') cur.list = list || 'ul';
-    const a = (el && alignOf(el)) || al; if (a && a !== 'left') cur.align = a;
+    const a = (el && alignOf(el)) || al; if (a) cur.align = a;
     blocks.push(cur);
     if (el) map.set(el, {b: blocks.length - 1});
   };
@@ -214,7 +256,8 @@ function rtParse(root, pending = {}) {
       }
       if (n.nodeType !== 1 || RT_DROP.has(n.tagName)) continue;
       const tag = n.tagName;
-      if (tag === 'BR') { if (!cur) open('p', null, null, al); cur.runs.push({br: 1}); continue; }
+      if (tag === 'BR') { if (!line) { if (!cur) open('p', null, null, al); cur.runs.push({br: 1}); } continue; }
+      if (line) { walk(n, marksOf(n, m, pending), null, null); continue; }
       if (tag === 'UL' || tag === 'OL') { cur = null; walk(n, m, tag === 'OL' ? 'ol' : 'ul', alignOf(n) || al); cur = null; continue; }
       const bt = RT_BLOCK_TAGS[tag];
       if (bt || tag === 'TABLE' || tag === 'TBODY') {
@@ -229,7 +272,9 @@ function rtParse(root, pending = {}) {
     }
   };
   walk(root, {}, null, null);
-  const doc = {rt: 1, blocks: blocks.map(b => normBlock(b))};
+  if (line && blocks[0]) blocks[0].align = root.dataset.rtAlign;
+  const raw = {rt: 1, blocks: blocks.map(b => normBlock(b))};
+  const doc = line ? rtLineDoc(raw) : raw;
   return {doc, map};
 }
 const rtFromEl = (el, pending) => rtNorm(rtParse(el, pending).doc);
@@ -307,9 +352,8 @@ const RTE = {
   hist: null,         // {key, stack: [{doc, sel}], i}
   pending: {},        // size chosen for the next execCommand-based typing style
   commit: null,       // (el, doc) => void, provided by the host
-  plainCur: null,     // plain-text field with focus (toolbar shows a hint)
 };
-const rteKey = el => el.dataset.ed + ':' + el.dataset.k;
+const rteKey = el => curPage()?.id + ':' + el.dataset.ed + ':' + el.dataset.k;
 function rteState(el) {
   const {doc, map} = rtParse(el, RTE.pending), sel = getSelection();
   let s = {b: 0, o: 0}, e = {b: 0, o: 0}, collapsed = true;
@@ -354,14 +398,19 @@ function rteRestore(ed, s, e) {
   } catch { /* selection could not be restored: caret stays where the browser put it */ }
 }
 function rteRender(ed, doc, s, e) {
-  ed.innerHTML = rtHTML(doc, {edit: true});
+  if (ed.hasAttribute('data-rt-line')) {
+    ed.innerHTML = rtLineHTML(doc);
+    const align = rtLineAlign(doc);
+    if (align) ed.dataset.rtAlign = align;
+    else delete ed.dataset.rtAlign;
+  } else ed.innerHTML = rtHTML(doc, {edit: true});
   ed.classList.toggle('is-empty', !rtPlain(doc).trim());
   if (document.activeElement !== ed) ed.focus({preventScroll: true});
   if (s) rteRestore(ed, s, e);
 }
 function rteSave(ed, doc, {snapshot = true, sel} = {}) {
   const clean = rtNorm(doc);
-  RTE.commit?.(ed, clean);
+  RTE.commit?.(ed, clean, !snapshot);
   ed.classList.toggle('is-empty', !rtPlain(clean).trim());
   if (snapshot) rtePush(ed, clean, sel);
 }
@@ -389,7 +438,7 @@ function rteUndo(ed, dir) {
   rteRender(ed, doc, sel?.s, sel?.e);
   RTE.commit?.(ed, rtNorm(doc));
 }
-function rteTypingFlush(ed) { if (ed?.isConnected) rtePush(ed, rtFromEl(ed, RTE.pending), null); }
+function rteTypingFlush(ed) { if (ed?.isConnected && RTE.hist?.key === rteKey(ed)) rtePush(ed, rtFromEl(ed, RTE.pending), null); }
 
 /* commands */
 function rteApply(fn, {expandWord = false, ed = RTE.cur, state} = {}) {
@@ -415,16 +464,18 @@ function rteToggleMark(mark) {
     const on = rs.every(r => r[mark]);
     rs.forEach(r => { if (on) delete r[mark]; else r[mark] = 1; });
   }, {expandWord: true, state: st});
-  if (res === 'collapsed') { document.execCommand('styleWithCSS', false, false); document.execCommand({b: 'bold', i: 'italic', u: 'underline'}[mark]); rteToolbar(); }   // typing style for the next characters
+  const command = {b: 'bold', i: 'italic', u: 'underline'}[mark];
+  if (res === 'collapsed' && command) { document.execCommand('styleWithCSS', false, false); document.execCommand(command); rteToolbar(); }
 }
 function rteSetMark(mark, val) {
   const ed = RTE.cur || RTE.saved?.ed; if (!ed) return;
   const st = RTE.saved?.ed === ed && RTE.saved.state ? RTE.saved.state : rteState(ed);
   RTE.saved = null;
+  const wholeField = mark === 'size' && st.collapsed && st.doc.blocks.length;
   const res = rteApply((doc, s, e) => {
-    const rs = runsIn(doc, s, e); if (!rs.length) return false;
+    const rs = wholeField ? doc.blocks.flatMap(b => b.runs.filter(r => !r.br)) : runsIn(doc, s, e); if (!rs.length) return false;
     rs.forEach(r => { if (val == null || val === '') delete r[mark]; else r[mark] = val; });
-  }, {expandWord: true, ed, state: st});
+  }, {expandWord: !wholeField, ed, state: st});
   if (res === 'collapsed' && val) {   // typing style for the next characters (parsed back by rtParse)
     ed.focus({preventScroll: true}); if (st) rteRestore(ed, st.s, st.e);
     document.execCommand('styleWithCSS', false, true);
@@ -438,18 +489,31 @@ function rteBlocks(fn) {
 }
 function rteSetStyle(t) { rteBlocks(b => { b.t = t; delete b.list; }); }
 function rteToggleList(kind) {
-  const ed = RTE.cur; if (!ed) return;
+  const ed = RTE.cur; if (!ed || ed.hasAttribute('data-rt-line')) return;
   const st = rteState(ed), sel = st.doc.blocks.slice(st.s.b, st.e.b + 1);
   const all = sel.length && sel.every(b => b.t === 'li' && b.list === kind);
   rteApply((doc, s, e) => { for (let i = s.b; i <= e.b; i++) { const b = doc.blocks[i]; if (!b) continue; if (all) { b.t = 'p'; delete b.list; } else { b.t = 'li'; b.list = kind; } } }, {state: st});
 }
-function rteAlign(a) { rteBlocks(b => { if (a === 'left') delete b.align; else b.align = a; }); }
+function rteAlign(a) {
+  const ed = RTE.cur;
+  if (!ed || !['left', 'center', 'right'].includes(a)) return;
+  const defaultLeft = !ed.hasAttribute('data-rt-line') && ['left', 'start'].includes(getComputedStyle(ed).textAlign);
+  rteBlocks(b => {
+    if (a === 'left' && defaultLeft) delete b.align;
+    else b.align = a;
+  });
+}
 function rteClear() {
-  rteApply((doc, s, e) => { const rs = runsIn(doc, s, e); if (!rs.length) return false; rs.forEach(r => ['b', 'i', 'u', 'color', 'font', 'size'].forEach(k => delete r[k])); }, {expandWord: true});
+  rteApply((doc, s, e, state) => {
+    const rs = state.collapsed ? doc.blocks[s.b]?.runs || [] : runsIn(doc, s, e);
+    if (!rs.length) return false;
+    rs.forEach(r => MARKS.filter(k => k !== 'link').forEach(k => delete r[k]));
+    for (let i = s.b; i <= e.b; i++) delete doc.blocks[i]?.align;
+  });
 }
 function rteLink(href, saved) {
   const v = safeHref(href);
-  const ed = saved?.ed || RTE.cur; if (!ed) return {ok: false, msg: 'Click into the text first'};
+  const ed = saved?.ed || RTE.cur; if (!ed || ed.hasAttribute('data-rt-line')) return {ok: false, msg: 'Click into body text first'};
   if (href !== null && !v) return {ok: false, msg: /^http:\/\//i.test(String(href).trim()) ? 'Use a secure https:// link' : 'Enter a web address starting with https://, an email (mailto:) or choose the checkout'};
   const st = saved?.state || rteState(ed);
   rteApply((doc, s, e, x) => {
@@ -470,6 +534,7 @@ Object.assign(IP, {
   bold: 'M7 5h6a3.5 3.5 0 0 1 0 7H7zM7 12h7a3.5 3.5 0 0 1 0 7H7z',
   italic: 'M10 5h8M6 19h8M14 5l-4 14',
   underline: 'M7 4v7a5 5 0 0 0 10 0V4M5 20h14',
+  highlight: 'm5 14 9-9 5 5-9 9H5zM4 21h16',
   ul: 'M9 6h11M9 12h11M9 18h11M4.5 6h.01M4.5 12h.01M4.5 18h.01',
   ol: 'M10 6h10M10 12h10M10 18h10M4 4.5h1.5V9M4 9h3M4 14.5c.5-.8 2.6-.8 2.6.7 0 1-2.6 2-2.6 3.3h2.8',
   alL: 'M4 6h16M4 10h10M4 14h16M4 18h10', alC: 'M4 6h16M7 10h10M4 14h16M7 18h10', alR: 'M4 6h16M10 10h10M4 14h16M10 18h10',
@@ -483,7 +548,7 @@ function fmtBar() {
   const dd = (act, label, cls) => `<button type="button" class="fb-dd ${cls}" data-act="${act}" aria-haspopup="menu" title="${esc(label)}"><span>${esc(label)}</span>${icon('chev', 13)}</button>`;
   return `<div class="fmt-bar" role="toolbar" aria-label="Text formatting">
     ${dd('fb-style', 'Normal text', 'fb-style')}${dd('fb-font', 'Page font', 'fb-font')}${dd('fb-size', 'Size', 'fb-size')}
-    <i class="fb-sep"></i>${b('fb-mark', 'bold', 'Bold (Ctrl+B)', 'b')}${b('fb-mark', 'italic', 'Italic (Ctrl+I)', 'i')}${b('fb-mark', 'underline', 'Underline (Ctrl+U)', 'u')}
+    <i class="fb-sep"></i>${b('fb-mark', 'bold', 'Bold (Ctrl+B)', 'b')}${b('fb-mark', 'italic', 'Italic (Ctrl+I)', 'i')}${b('fb-mark', 'underline', 'Underline (Ctrl+U)', 'u')}${b('fb-mark', 'highlight', 'Highlight', 'hl')}
     <button type="button" class="fb-b fb-color" data-act="fb-color" aria-label="Text colour" title="Text colour">${icon('textc', 16)}<i class="fb-swatch"></i></button>
     ${b('fb-link', 'link', 'Link (Ctrl+K)')}
     <i class="fb-sep"></i>${b('fb-list', 'ul', 'Bulleted list', 'ul')}${b('fb-list', 'ol', 'Numbered list', 'ol')}
@@ -497,13 +562,14 @@ function rteToolbar() {
   bar.classList.toggle('on', !!ed);
   bar.querySelectorAll('button').forEach(x => { x.disabled = !ed; });
   const hint = $('.fb-hint');
-  if (hint) hint.innerHTML = ed ? `${icon('edit', 13)}<span>Select words to format them</span>` : RTE.plainCur?.isConnected ? `${icon('info', 13)}<span>${esc(RTE.plainCur.getAttribute('aria-label') || 'This text')}: styled by the page design</span>` : `${icon('edit', 13)}<span>Click any text on the page to edit it</span>`;
+  if (hint) hint.innerHTML = ed ? `${icon('edit', 13)}<span>${esc(ed.getAttribute('aria-label') || 'Text')} · Select words to format them</span>` : `${icon('edit', 13)}<span>Click any text on the page to edit it</span>`;
   if (!ed) { bar.querySelectorAll('[aria-pressed]').forEach(x => x.setAttribute('aria-pressed', 'false')); return; }
+  if (ed.hasAttribute('data-rt-line')) bar.querySelectorAll('[data-act=fb-style], [data-act=fb-list], [data-act=fb-link]').forEach(x => { x.disabled = true; });
   const st = rteState(ed), blk = st.doc.blocks[st.s.b] || {t: 'p', runs: []};
   const rs = st.collapsed ? null : runsIn(clone(st.doc), st.s, st.e);
   const at = runAtCaret(blk, st.s.o);
-  const has = k => rs && rs.length ? rs.every(r => r[k]) : !!at[k] || (st.collapsed && document.queryCommandState({b: 'bold', i: 'italic', u: 'underline'}[k]));
-  for (const k of ['b', 'i', 'u']) bar.querySelector(`[data-act=fb-mark][data-v=${k}]`)?.setAttribute('aria-pressed', String(!!has(k)));
+  const has = k => rs && rs.length ? rs.every(r => r[k]) : !!at[k] || (k !== 'hl' && st.collapsed && document.queryCommandState({b: 'bold', i: 'italic', u: 'underline'}[k]));
+  for (const k of ['b', 'i', 'u', 'hl']) bar.querySelector(`[data-act=fb-mark][data-v=${k}]`)?.setAttribute('aria-pressed', String(!!has(k)));
   for (const k of ['ul', 'ol']) bar.querySelector(`[data-act=fb-list][data-v=${k}]`)?.setAttribute('aria-pressed', String(blk.t === 'li' && blk.list === k));
   for (const k of ['left', 'center', 'right']) bar.querySelector(`[data-act=fb-align][data-v=${k}]`)?.setAttribute('aria-pressed', String((blk.align || 'left') === k));
   const one = k => rs && rs.length ? (rs.every(r => r[k] === rs[0][k]) ? rs[0][k] : undefined) : at[k];
@@ -528,7 +594,7 @@ function rtePop(anchor, html, cls = '') {
 }
 function closePop() { $('#st-pop')?.remove(); }
 document.addEventListener('mousedown', e => {
-  if (e.target.closest?.('.fmt-bar button, #st-pop button, .sp-edit .sp-tools button')) e.preventDefault();   // keep the editor's selection
+  if (e.target.closest?.('.fmt-bar button, #st-pop button, .sp-edit .sp-tools button, [data-act=st-save-draft]')) e.preventDefault();   // keep the editor's selection
   if (!e.target.closest?.('#st-pop') && !e.target.closest?.('[aria-haspopup],[data-act=st-ins],[data-act=st-add-menu],[data-act=fb-color],[data-act=fb-link]')) closePop();
 });
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && $('#st-pop')) { closePop(); RTE.saved?.ed?.focus(); } });
@@ -552,7 +618,7 @@ Object.assign(ACT, {
   },
   'fb-color-set': el => { closePop(); rteSetMark('color', el.dataset.v || null); },
   'fb-link': el => {
-    if (!RTE.cur) return;
+    if (!RTE.cur || RTE.cur.hasAttribute('data-rt-line')) return;
     const s = rteSaveSel(), L = s.state.collapsed ? linkAt(s.state.doc, s.state.s) : runsIn(clone(s.state.doc), s.state.s, s.state.e).find(r => r.link);
     const cur = L ? (L.href || L.link) : '';
     const bridge = bridgePage(curPage());
@@ -574,10 +640,8 @@ ON.change['fb-color-custom'] = el => { const c = normColor(el.value); closePop()
 /* ---------- editor events ---------- */
 document.addEventListener('focusin', e => {
   const ed = e.target.closest?.('[data-rich][contenteditable]');
-  const plain = e.target.closest?.('[data-ed][contenteditable]:not([data-rich])');
-  if (ed) { if (RTE.cur !== ed) { RTE.cur = ed; rteHistInit(ed); } RTE.plainCur = null; rteToolbar(); }
-  else if (plain) { RTE.cur = null; RTE.plainCur = plain; rteToolbar(); }
-  else if (!e.target.closest?.('#st-pop, .fmt-bar')) { RTE.cur = null; RTE.plainCur = null; rteToolbar(); }
+  if (ed) { if (RTE.cur !== ed) { RTE.cur = ed; rteHistInit(ed); } rteToolbar(); }
+  else if (!e.target.closest?.('#st-pop, .fmt-bar')) { RTE.cur = null; rteToolbar(); }
 });
 let rteSelRaf = 0;
 document.addEventListener('selectionchange', () => {
@@ -586,14 +650,9 @@ document.addEventListener('selectionchange', () => {
 });
 document.addEventListener('keydown', e => {
   const ed = e.target.closest?.('[data-rich][contenteditable]');
-  const plain = !ed && e.target.closest?.('[data-ed][contenteditable]');
-  if (plain) {
-    if (e.key === 'Enter') { e.preventDefault(); ACT['st-ed-enter']?.(plain, e); }
-    if (e.key === 'Escape') plain.blur();
-    return;
-  }
   if (!ed) return;
   const mod = e.ctrlKey || e.metaKey, k = e.key.toLowerCase();
+  if (k === 'enter' && ed.hasAttribute('data-rt-line')) { e.preventDefault(); ACT['st-ed-enter']?.(ed, e); return; }
   if (mod && !e.altKey && ['b', 'i', 'u'].includes(k)) { e.preventDefault(); rteToggleMark(k); return; }
   if (mod && k === 'k') { e.preventDefault(); const lb = $('.fmt-bar [data-act=fb-link]'); if (lb) ACT['fb-link'](lb); return; }
   if (mod && k === '\\') { e.preventDefault(); rteClear(); return; }
@@ -604,6 +663,7 @@ document.addEventListener('keydown', e => {
 document.addEventListener('beforeinput', e => {
   const ed = e.target.closest?.('[data-rich][contenteditable]'); if (!ed) return;
   const t = e.inputType;
+  if (ed.hasAttribute('data-rt-line') && ['insertParagraph', 'insertLineBreak', 'insertOrderedList', 'insertUnorderedList'].includes(t)) { e.preventDefault(); return; }
   if (t === 'historyUndo' || t === 'historyRedo') { e.preventDefault(); rteUndo(ed, t === 'historyUndo' ? -1 : 1); }
   if (t === 'formatBold' || t === 'formatItalic' || t === 'formatUnderline') { e.preventDefault(); rteToggleMark({formatBold: 'b', formatItalic: 'i', formatUnderline: 'u'}[t]); }
 });
@@ -612,7 +672,7 @@ document.addEventListener('paste', e => {
   const ed = e.target.closest?.('[data-ed][contenteditable]'); if (!ed) return;
   e.preventDefault();
   const text = (e.clipboardData || window.clipboardData)?.getData('text/plain') || '';
-  document.execCommand('insertText', false, ed.dataset.rich != null ? text : text.replace(/\s*\n\s*/g, ' '));
+  document.execCommand('insertText', false, ed.hasAttribute('data-rt-line') ? text.replace(/\s*\n\s*/g, ' ') : text);
 });
 document.addEventListener('drop', e => { if (e.target.closest?.('[data-ed][contenteditable]')) e.preventDefault(); });
 // Typing: parse after each input, snapshot for undo when the user pauses.

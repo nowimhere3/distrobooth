@@ -113,15 +113,94 @@ const secById = id => PAGE().sections.find(s => s.id === id);
 const SEL = () => secById(S.studio.sel);
 // field paths such as 'heading', 'items.2' and 'items.2.t' use getPath/setPath from campaigns.js
 
+const draftHistories = new Map(), DRAFT_UNDO_LIMIT = 50;
+const selectedElement = () => {
+  const pg = curPage(), st = S.studio, s = pg?.draft.sections.find(section => section.id === st.sel);
+  return s && st.elPage === pg.id && st.elSection === s.id ? elementById(s, pg.type, st.el) : null;
+};
+const selectionState = () => ({section: S.studio.sel, element: selectedElement()?.id});
+function setElementSelection(pg, id) {
+  S.studio.el = id || null;
+  S.studio.elPage = id ? pg.id : null;
+  S.studio.elSection = id ? S.studio.sel : null;
+}
+function getDraftHistory(pg, resetIfChanged = false) {
+  const doc = JSON.stringify(pg.draft);
+  let history = draftHistories.get(pg.id);
+  if (!history || (resetIfChanged && history.now.doc !== doc)) {
+    history = {undo: [], redo: [], now: {doc, ...selectionState()}, field: null};
+    draftHistories.set(pg.id, history);
+  }
+  return history;
+}
+function pushDraftStep(stack, step) {
+  stack.push(step);
+  if (stack.length > DRAFT_UNDO_LIMIT) stack.shift();
+}
+function draftSaveStatus(pg) {
+  try {
+    const stored = JSON.parse(localStorage.getItem(STORE_KEY))?.pages?.byId?.[pg.id]?.draft;
+    return sameDoc(stored, pg.draft) ? 'All changes saved' : 'Unsaved changes';
+  } catch { return 'Unable to read saved draft'; }
+}
+function persistStudioDraft() {
+  const status = $('[data-draft-status]');
+  if (status) status.textContent = 'Saving…';
+  const ok = save();
+  if (status) status.textContent = ok ? 'All changes saved' : 'Unable to save';
+  return ok;
+}
+function saveStudio(field = null) {
+  const pg = curPage();
+  if (!canEditPage(studioActor(), pg)) return;
+  const history = getDraftHistory(pg), doc = JSON.stringify(pg.draft);
+  if (history.now.doc !== doc) {
+    if (!field || field !== history.field) pushDraftStep(history.undo, history.now);
+    history.redo.length = 0;
+    history.now = {doc, ...selectionState()};
+  }
+  history.field = field;
+  persistStudioDraft();
+}
+function applyDraftStep(dir) {
+  const pg = curPage();
+  if (!canEditPage(studioActor(), pg)) return;
+  const history = getDraftHistory(pg, true);
+  const [from, to] = dir === 'undo' ? [history.undo, history.redo] : [history.redo, history.undo];
+  const step = from.pop();
+  if (!step) return;
+  pushDraftStep(to, {...history.now, ...selectionState()});
+  pg.draft = JSON.parse(step.doc);
+  S.studio.sel = step.section;
+  S.studio.focus = null;
+  setElementSelection(pg, step.element);
+  history.now = step;
+  history.field = null;
+  RTE.cur = null;
+  RTE.hist = null;
+  persistStudioDraft();
+  studioRefresh();
+}
+function selectionControls(pg) {
+  const h = getDraftHistory(pg);
+  return `<div class="st-history-buttons" role="group" aria-label="Draft edit history">
+    ${btn('st-draft-undo', 'Undo', 'b-ghost b-sm', '', h.undo.length ? '' : 'disabled')}
+    ${btn('st-draft-redo', 'Redo', 'b-ghost b-sm', '', h.redo.length ? '' : 'disabled')}
+  </div>`;
+}
+
 route('seller/studio', studioScreen);
 route('a/studio/:id', studioScreen);
 function studioScreen() {
   const pg = curPage();
   if (!pg) return null;
-  const doc = pg.draft, st = S.studio, pst = pageState(pg), prev = publishedRev(pg), bridge = bridgePage(pg);
+  const doc = pg.draft, st = S.studio, prev = publishedRev(pg), bridge = bridgePage(pg);
   if (bridge && st.panel === 'listing') st.panel = 'content';
+  if (!bridge && st.panel === 'disclosure') st.panel = 'content';
   if (!bridge) st.pageId = pg.id;
   if (!doc.sections.some(s => s.id === st.sel)) st.sel = doc.sections[0]?.id;
+  if (!selectedElement()) setElementSelection(pg, null);
+  getDraftHistory(pg, true);
   const mob = st.device === 'mobile', dev = mob ? 'm' : 'd';
   const html = `<div class="studio dark" data-page="${esc(pg.id)}" style="--pbrand:${esc(doc.theme.brand)}">
     <header class="st-top">
@@ -129,13 +208,15 @@ function studioScreen() {
       <div class="st-title"><select class="st-pgsel" data-on="st-page" aria-label="Page">${pagesFor(studioActor()).map(q => `<option value="${esc(q.id)}" ${q.id === pg.id ? 'selected' : ''}>${esc(bridge ? product(q.productId).name + ' · ' + q.slug : product(q.draft.product).name + ' · sales page')}</option>`).join('')}</select><small>${titleSmall(pg)}</small></div>
       ${prodChip(pg)}
       <span class="grow"></span>
+      ${selectionControls(pg)}
       <div class="seg st-devseg" role="group" aria-label="Preview size"><button type="button" data-act="st-dev" data-v="desktop" aria-pressed="${!mob}" title="Desktop preview (1280px)">${icon('monitor', 15)}<span>Desktop</span></button><button type="button" data-act="st-dev" data-v="mobile" aria-pressed="${mob}" title="Phone preview (390px)">${icon('phone', 15)}<span>Phone</span></button></div>
       <span class="st-sep" aria-hidden="true"></span>
       ${bridge ? '' : btn('st-new-page', icon('plus', 15) + ' New page', 'b-ghost b-sm')}
       ${btn('st-history', icon('clock', 15) + ' History', 'b-ghost b-sm')}
+      <div class="st-save-group">${btn('st-save-draft', 'Save draft', 'b-ghost b-sm')}<small data-draft-status role="status">${draftSaveStatus(pg)}</small></div>
       ${a(publicPagePath(pg) + '?preview=1', icon('eye', 15) + ' Preview draft', 'btn b-ghost b-sm')}
       ${prev ? liveLink(pg, icon('globe', 15) + ' View live', 'btn b-ghost b-sm') : ''}
-      ${btn('st-publish', pubLabel(pst), 'b-primary b-sm')}
+      ${btn('st-publish', pubLabel(pg), 'b-primary b-sm')}
     </header>
     <div class="st-body">
       <aside class="st-left" aria-label="Page panels">${leftPanel(pg)}</aside>
@@ -158,22 +239,34 @@ function titleSmall(pg) {
   const pst = pageState(pg), prev = publishedRev(pg);
   return `${status(pst === 'published' ? 'live' : pst === 'changes' ? 'scheduled' : 'draft', PAGE_STATE_LABEL[pst])} ${prev ? 'Live: revision ' + prev.number : 'Not public'}`;
 }
-const pubLabel = pst => icon('globe', 15) + (pst === 'draft' ? ' Publish' : pst === 'changes' ? ' Republish' : ' Published');
+function pubLabel(pg) {
+  const pst = pageState(pg), legacy = bridgePage(pg) && !publishedRev(pg)?.doc.disclosure;
+  return icon('globe', 15) + (pst === 'draft' ? ' Publish' : pst === 'changes' || legacy ? ' Republish' : ' Published');
+}
 function prodChip(pg) {
   if (bridgePage(pg)) return `<span class="st-prod ok" title="Purchase destination and product are locked">${icon('lock', 14)} Vendor product · ${esc(product(pg.productId).name)}</span>`;
   const doc = pg.draft;
   const p = product(doc.product), hasCk = doc.sections.some(s => s.type === 'checkout');
   return `<span class="st-prod ${hasCk ? 'ok' : ''}">${icon(hasCk ? 'check' : 'cart', 14)} ${hasCk ? 'Checkout: ' + esc(p.name) + ' $' + p.price : 'No checkout in page'}</span>`;
 }
-function sectionTitle(s) { const d = s.data; return d.headline || d.heading || d.caption || (s.type === 'checkout' ? product(PAGE().product).name : ''); }
+function sectionTitle(s) { const d = s.data; return rtPlain(d.headline) || rtPlain(d.heading) || rtPlain(d.caption) || (s.type === 'checkout' ? product(PAGE().product).name : ''); }
 
 /* ---------- left panels ---------- */
 function leftPanel(pg) {
   const st = S.studio, panel = st.panel || 'content';
   const panels = [['content', 'Sections'], ['theme', 'Design'], ['mobile', 'Mobile']];
-  if (!bridgePage(pg)) panels.push(['listing', 'Listing']);
+  panels.push(bridgePage(pg) ? ['disclosure', 'Disclosure'] : ['listing', 'Listing']);
   const tabs = `<div class="tabs sm st-tabs" role="tablist">${panels.map(([k, l]) => `<button type="button" role="tab" data-act="st-panel" data-v="${k}" aria-selected="${panel === k}">${l}</button>`).join('')}</div>`;
-  return tabs + ({content: sectionsPanel, theme: designPanel, mobile: mobilePanel, listing: listingPanel}[panel] || sectionsPanel)(pg);
+  return tabs + ({content: sectionsPanel, theme: designPanel, mobile: mobilePanel, listing: listingPanel, disclosure: disclosurePanel}[panel] || sectionsPanel)(pg);
+}
+function disclosurePanel(pg) {
+  const d = pg.draft.disclosure || defaultBridgeDisclosure(pg.owner.id), live = publishedRev(pg);
+  return `<div class="st-grp">
+    <label class="fld"><span>Footer disclosure</span><textarea rows="5" maxlength="600" data-on="st-disclosure">${esc(d.text)}</textarea></label>
+    <div class="checks">${toggle('st-disclosure-near', d.nearButtons === true, 'Also show by product buttons')}</div>
+    <p class="fine">Explain your affiliate relationship in clear, truthful language. Put it where readers can easily see it. A footer alone may be easy to miss.</p>
+    ${live && !live.doc.disclosure ? '<p class="fine">Your published page keeps its top disclosure until you republish.</p>' : ''}
+  </div>`;
 }
 function sectionsPanel(pg) {
   const doc = pg.draft, st = S.studio, p = product(doc.product), hasCk = doc.sections.some(s => s.type === 'checkout');
@@ -200,17 +293,32 @@ function designPanel(pg) {
     <div class="st-grp"><b>Space between sections</b>${seg('st-lay', 'spacing', Object.entries(LAYOUT.spacing).map(([k, [l]]) => [k, l]), L.spacing)}
       <div class="checks">${toggle('st-lay-t', L.dividers, 'Thin divider lines between sections', 'dividers')}</div></div>
     <div class="st-grp"><b>Buttons & corners</b>${seg('st-theme', 'radius', [['round', 'Round'], ['soft', 'Soft'], ['square', 'Square']], th.radius)}</div>
-    <div class="st-grp"><b>Font pairing</b>${PAGE_FONTS.map(k => { const [l, hf, bf] = FONTS[k]; return `<button type="button" class="st-font ${th.font === k ? 'on' : ''}" data-act="st-theme" data-k="font" data-v="${k}" aria-pressed="${th.font === k}"><span style="font-family:${esc(hf)}">${l}</span><small style="font-family:${esc(bf)}">Aa · Headings and body text</small></button>`; }).join('')}</div>
+    ${pageFontControls(th)}
     <div class="st-grp"><b>Brand color</b><div class="swatches">${BRANDS.map(c => `<button type="button" style="background:${c}" data-act="st-theme" data-k="brand" data-v="${c}" aria-pressed="${th.brand === c}" aria-label="Brand ${c}"></button>`).join('')}<label class="swc" title="Custom color"><input type="color" value="${esc(th.brand)}" data-on="st-color" data-k="brand" aria-label="Custom brand color"></label></div></div>
     <div class="st-grp"><b>Page background</b><div class="bgs">${BGS.map(([c, l]) => `<button type="button" data-act="st-theme" data-k="bg" data-v="${c}" aria-pressed="${th.bg === c}"><i style="background:${c}"></i>${l}</button>`).join('')}</div></div>
     <p class="fine">System fonts only: pages load fast and nothing is fetched from font services. Each section can also have its own background, padding and shape in its Style tab.</p>`;
 }
+function pageFontControls(theme) {
+  const pair = pageFontKey(theme.font), heading = pageFontKey(theme.headingFont, pair), body = pageFontKey(theme.bodyFont, pair);
+  const custom = heading !== pair || body !== pair || !PAGE_FONTS.includes(pair);
+  const dropdown = (key, label, options, active) => `<label class="fld"><span>${label}</span><select data-on="st-page-font" data-k="${key}">
+    ${options.map(([k, l]) => `<option value="${k}"${k === active ? ' selected' : ''}${k === '' ? ' disabled' : ''}>${l}</option>`).join('')}
+  </select></label>`;
+  const fonts = Object.entries(FONTS).map(([k, [label]]) => [k, label]);
+  const pairs = PAGE_FONTS.map(k => [k, FONTS[k][0]]);
+  if (custom) pairs.unshift(['', 'Custom']);
+  return `<div class="st-grp">
+    ${dropdown('font', 'Font pairing', pairs, custom ? '' : pair)}
+    ${dropdown('headingFont', 'Heading font', fonts, heading)}
+    ${dropdown('bodyFont', 'Body font', fonts.map(([k, label]) => [k, k === 'editorial' ? 'Editorial sans' : label]), body)}
+  </div>`;
+}
 function mobilePanel(pg) {
   const doc = pg.draft;
-  if (bridgePage(pg)) return `<div class="checks">${toggle('st-mob', doc.mobile.compactHero, 'Compact hero: image below the headline', 'compactHero')}${toggle('st-mob', doc.mobile.collapseBullets, 'Collapse long bullet lists after 4', 'collapseBullets')}</div>
+  if (bridgePage(pg)) return `<div class="checks">${toggle('st-mob', doc.mobile.compactHero, 'Compact headline: image below the text', 'compactHero')}${toggle('st-mob', doc.mobile.collapseBullets, 'Collapse long bullet lists after 4', 'collapseBullets')}</div>
     <p class="fine">Each section has its own phone visibility control. The affiliate disclosure is shown on every screen size.</p>`;
   return `<p class="sm muted">Phones get their own layout, not a shrunken desktop.</p>
-    <div class="checks">${toggle('st-mob', doc.mobile.stickyBar, 'Sticky “Buy now” bar', 'stickyBar')}${toggle('st-mob', doc.mobile.compactHero, 'Compact hero: image below the headline', 'compactHero')}${toggle('st-mob', doc.mobile.collapseBullets, 'Collapse long bullet lists after 4', 'collapseBullets')}</div>
+    <div class="checks">${toggle('st-mob', doc.mobile.stickyBar, 'Sticky “Buy now” bar', 'stickyBar')}${toggle('st-mob', doc.mobile.compactHero, 'Compact headline: image below the text', 'compactHero')}${toggle('st-mob', doc.mobile.collapseBullets, 'Collapse long bullet lists after 4', 'collapseBullets')}</div>
     <label class="fld"><span>On phones, place checkout</span><select data-on="st-ckafter">${[['same', 'Same place as desktop'], ...doc.sections.filter(s => s.type !== 'checkout').map(s => [s.id, 'After ' + SECTIONS[s.type].label.toLowerCase() + ': ' + sectionTitle(s).slice(0, 28)])].map(([v, l]) => `<option value="${esc(v)}" ${doc.mobile.checkoutAfter === v ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></label>
     <p class="fine">Per-section visibility is on each section’s phone icon. Testimonials become a swipeable row on phones, large text shrinks to fit, and wallet buttons come first in checkout.</p>
     ${S.studio.device !== 'mobile' ? '<p class="fine">Choose Phone at the top to see these settings on the page.</p>' : ''}`;
@@ -228,41 +336,97 @@ function listingPanel(pg) {
 function rightPanel() {
   const s = SEL();
   if (!s) return `<div class="ins-empty">${icon('layers', 22)}<b>Nothing selected</b><p class="muted sm">Click a section on the page, or pick one from the outline.</p></div>`;
+  const node = selectedElement();
+  if (node) return elementPanel(s, node);
   const reg = SECTIONS[s.type], tab = S.studio.itab === 'style' ? 'style' : 'content';
   return `<div class="ins-h">${icon(reg.icon, 16)}<span class="grow"><b>${reg.label}</b><small>${esc(reg.desc)}</small></span>${btn('st-dup', icon('copy', 14), 'iconbtn', s.id, `title="Duplicate section" aria-label="Duplicate ${reg.label}"`)}${btn('st-del', icon('trash', 14), 'iconbtn', s.id, `title="Delete section" aria-label="Delete ${reg.label}"`)}</div>
     <div class="ins-vis"><span class="muted sm">Show on</span>${toggle('st-vis', s.show.d, 'Desktop', s.id + ':d')}${toggle('st-vis', s.show.m, 'Mobile', s.id + ':m')}</div>
     <div class="tabs sm ins-tabs" role="tablist">${[['content', 'Content'], ['style', 'Style']].map(([k, l]) => `<button type="button" role="tab" data-act="st-itab" data-v="${k}" aria-selected="${tab === k}">${l}</button>`).join('')}</div>
-    <div class="ins-body">${tab === 'style' ? styleFields(s) : inspectorFields(s, reg).map(f => insField(s, f)).join('')}</div>`;
+    <div class="ins-body">${tab === 'style' ? styleFields(s) : inspectorFields(s, reg).map(f => insField(s, f)).join('')}
+      ${hasExplicitElements(s, curPage().type) ? restoreLayoutButton() : ''}</div>`;
 }
-function inspectorFields(s, reg) {
-  if (!bridgePage(curPage())) return reg.fields;
-  if (!reg.pageTypes.includes('bridge')) return [];
-  return reg.fields.filter(f => (s.type !== 'video' || f.k !== 'url') && f.kind !== 'upload')
-    .map(f => f.hint ? {...f, hint: 'This button always opens the vendor’s approved product page.'} : f);
+function restoreLayoutButton() {
+  return btn('st-restore-layout', 'Restore original layout', 'b-ghost b-sm', '', 'title="Restore the order of remaining elements. Removed elements stay removed."');
+}
+function elementPanel(s, node) {
+  const pg = curPage(), nodes = sectionElements(s, pg.type), label = elementLabel(s, node);
+  const index = nodes.findIndex(n => n.id === node.id);
+  const fields = inspectorFields(s, SECTIONS[s.type], node);
+  return `<nav class="st-element-crumb" aria-label="Selection">${btn('st-parent-section', esc(SECTIONS[s.type].label), 'b-ghost b-sm')}<span aria-hidden="true">›</span><b>${esc(label)}</b></nav>
+    <div class="ins-body">
+      <div class="st-element-tools" role="group" aria-label="Element actions">
+        ${btn('st-element-move', icon('up', 14) + ' Up', 'b-ghost b-sm', '-1', index === 0 ? 'disabled' : '')}
+        ${btn('st-element-move', icon('down', 14) + ' Down', 'b-ghost b-sm', '1', index === nodes.length - 1 ? 'disabled' : '')}
+        ${btn('st-element-remove', icon('trash', 14) + ' Remove', 'b-ghost b-sm')}
+      </div>
+      ${fields.map(f => insField(s, f)).join('')}
+      ${hasExplicitElements(s, pg.type) ? restoreLayoutButton() : ''}
+    </div>`;
+}
+function inspectorFields(s, reg, node = null) {
+  const pg = curPage();
+  if (!pageAllowsSection(pg.type, s.type)) return [];
+  const slots = node ? [node] : sectionElements(s, pg.type);
+  const keys = new Set(slots.flatMap(n => slotFor(s, n.id)?.keys || []));
+  const fields = node || hasExplicitElements(s, pg.type) ? reg.fields.filter(f =>
+    keys.has(f.k) || (f.kind === 'image-media' && (keys.has('art') || keys.has('style'))) ||
+    (f.kind === 'import' && keys.has('items')) || (!node && s.type === 'hero' && f.k === 'align')) : reg.fields;
+  return bridgePage(pg) ? fields.filter(f => f.k !== 'price' && f.k !== 'trust').map(f => f.hint ? {...f, hint: 'This button always opens the vendor’s approved product page.'} : f) : fields;
 }
 function insField(s, f, path = f.k) {
-  const val = path ? getPath(s.data, path) : undefined;
+  const price = path === 'cta' || path === 'price' ? parsedHeroPrice(s, curPage().type) : null;
+  const val = path === 'trust' ? s.data.trust ?? DEFAULT_TRUST_LINE : path ? price?.[path === 'cta' ? 'label' : 'price'] ?? getPath(s.data, path) : undefined;
+  if (path === 'price' && !price && !Object.hasOwn(s.data, 'price')) return '';
   const hint = f.hint ? `<small class="muted">${esc(f.hint)}</small>` : '';
   const dk = `data-k="${esc(path)}"`;
   switch (f.kind) {
-    case 'text': return `<label class="fld"><span>${esc(f.label)}</span><input value="${esc(val ?? '')}" data-on="st-f" ${dk} ${f.placeholder ? `placeholder="${esc(f.placeholder)}"` : ''}>${hint}</label>`;
-    case 'para': return `<label class="fld"><span>${esc(f.label)}</span><textarea rows="${f.rows || 3}" data-on="st-f" ${dk}>${esc(val ?? '')}</textarea>${hint}</label>`;
-    case 'number': return `<label class="fld"><span>${esc(f.label)}</span><input type="number" min="${f.min ?? ''}" max="${f.max ?? ''}" value="${esc(val ?? '')}" data-on="st-f" ${dk}></label>`;
+    case 'text': return `<label class="fld"><span>${esc(f.label)}</span><input value="${esc(rtPlain(val))}" data-on="st-f" ${dk} ${f.placeholder ? `placeholder="${esc(f.placeholder)}"` : ''}>${hint}</label>`;
+    case 'para': return `<label class="fld"><span>${esc(f.label)}</span><textarea rows="${f.rows || 3}" data-on="st-f" ${dk}>${esc(rtPlain(val))}</textarea>${hint}</label>`;
+    case 'number': return `<label class="fld"><span>${esc(f.label)}</span><input type="number" min="${f.min ?? ''}" max="${f.max ?? ''}" value="${esc(rtPlain(val))}" data-on="st-f" ${dk}></label>`;
     case 'select': return `<label class="fld"><span>${esc(f.label)}</span><select data-on="st-fsel" ${dk}>${f.options.map(([v, l]) => `<option value="${esc(v)}" ${(val ?? f.options[0][0]) === v ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></label>`;
     case 'rich': return `<div class="fld"><span>${esc(f.label)} ${isRich(val) ? '<em class="ins-tag">Formatted</em>' : ''}</span><button type="button" class="ins-rich" data-act="st-focus" data-v="${esc(s.id + ':' + path)}"><span class="ins-rich-prev">${esc(rtPlain(val).slice(0, 240)) || '<i>Empty</i>'}</span><small>${icon('edit', 12)} Edit and format on the page</small></button></div>`;
     case 'list': {
       const items = val || [];
       return `<div class="fld ins-list"><span>${esc(f.label)} <small class="muted">${items.length}</small></span><ol class="ins-items">${items.map((it, i) => `<li><div class="ins-item-h"><b>${esc(f.item)} ${i + 1}</b><span class="grow"></span>${i ? btn('st-item', icon('up', 12), 'iconbtn', `${path}:${i}:up`, `aria-label="Move ${esc(f.item)} ${i + 1} up"`) : ''}${i < items.length - 1 ? btn('st-item', icon('down', 12), 'iconbtn', `${path}:${i}:down`, `aria-label="Move ${esc(f.item)} ${i + 1} down"`) : ''}${btn('st-item', icon('trash', 12), 'iconbtn', `${path}:${i}:del`, `aria-label="Remove ${esc(f.item)} ${i + 1}"`)}</div>
-        ${f.sub ? f.sub.map(sf => insField(s, sf, `${path}.${i}.${sf.k}`)).join('') : `<input value="${esc(it)}" data-on="st-f" data-k="${esc(path + '.' + i)}" aria-label="${esc(f.item)} ${i + 1}">`}</li>`).join('')}</ol>
+        ${f.sub ? f.sub.map(sf => insField(s, sf, `${path}.${i}.${sf.k}`)).join('') : `<input value="${esc(rtPlain(it))}" data-on="st-f" data-k="${esc(path + '.' + i)}" aria-label="${esc(f.item)} ${i + 1}">`}</li>`).join('')}</ol>
         ${items.length < (f.max || 99) ? `<button type="button" class="btn b-ghost b-sm" data-act="st-item-add" data-v="${esc(path)}">${icon('plus', 14)} Add ${esc(f.item.toLowerCase())}</button>` : ''}</div>`;
     }
     case 'import': return `<button type="button" class="st-ai" data-act="st-import">${icon('wand', 16)}<span><b>Write bullets with your own AI assistant</b><small>Get the skill, generate, paste back here</small></span></button>`;
-    case 'upload': return `<button type="button" class="btn b-ghost b-sm" data-act="st-upload">${icon('upload', 14)} Replace image</button>`;
+    case 'image-media': return imageMediaFields(s);
+    case 'video-media': return videoMediaFields(s);
     case 'note': return `<p class="fine">${esc(f.text)}</p>`;
     case 'product': { const p = product(PAGE().product); return `<label class="fld"><span>Product</span><select disabled><option>${esc(p.name)} · $${p.price} one-time${p.plan ? ' · $' + p.plan + '/mo' : ''} (connected)</option></select></label>`; }
     case 'bump': return `<div class="checks">${toggle('st-bump', s.data.bump, 'Show the Studio Pack order bump (unticked)')}</div><p class="fine">${icon('lock', 12)} The bump is always unticked with its price shown. ${a('seller/recovery', 'Bump & recovery settings')}</p><p class="fine">The checkout is shown for layout only in the Studio. Try it in Preview draft.</p>`;
   }
   return '';
+}
+function studioMediaMessage(s) {
+  if (s.type === 'video') {
+    if (!String(s.data.url ?? '').trim()) return 'Paste a YouTube, Vimeo or Loom link. The page uses a local cover until playback.';
+    const video = parseVideo(s.data.url);
+    return video.error || video.provider + ' video ready to test.';
+  }
+  return hostedImageUrl(s.data.src) ? 'The image host may block use on other sites.' : 'Enter a secure HTTPS image URL.';
+}
+function mediaUrlField(s, key, label) {
+  return `<label class="fld"><span>${label}</span><input type="url" data-on="st-media-url" data-k="${key}" aria-describedby="st-media-message" value="${esc(s.data[key] ?? '')}" placeholder="https://…"></label>
+    <p class="fine" id="st-media-message" aria-live="polite">${esc(studioMediaMessage(s))}</p>`;
+}
+function videoMediaFields(s) {
+  return `${mediaUrlField(s, 'url', 'Video URL')}
+    <div class="checks">${toggle('st-media-toggle', s.data.autoplay === true, 'Autoplay when visible (muted)', 'autoplay')}</div>
+    <p class="fine">With autoplay on, visitors may contact the video provider without pressing Play.</p>
+    <div class="row-a media-actions">${btn('st-test-video', 'Test video', 'b-soft b-sm', s.id, parseVideo(s.data.url).error ? 'disabled' : '')}${btn('st-replace-media', 'Replace video', 'b-ghost b-sm', 'url')}${btn('st-remove-media', 'Remove video', 'b-ghost b-sm')}</div>`;
+}
+function imageMediaFields(s) {
+  const alt = {k: 'alt', kind: 'text', label: 'Alternative text'};
+  if (!usesHostedImage(s)) return s.type === 'image' && s.data.style !== 'none' ? insField(s, alt) : '';
+  const size = {k: 'imageSize', kind: 'select', label: 'Image width', options: [['full', 'Full'], ['large', 'Large'], ['medium', 'Medium'], ['small', 'Small']]};
+  const align = {k: 'imageAlign', kind: 'select', label: 'Image alignment', options: [['center', 'Center'], ['left', 'Left'], ['right', 'Right']]};
+  return `${mediaUrlField(s, 'src', 'Image URL')}
+    <div class="checks">${toggle('st-media-toggle', s.data.decorative === true, 'Decorative image', 'decorative')}</div>
+    ${s.data.decorative === true ? '' : insField(s, alt)}${insField(s, size)}${insField(s, align)}
+    <div class="row-a media-actions">${btn('st-replace-media', 'Replace image', 'b-soft b-sm', 'src')}${btn('st-remove-media', 'Remove image', 'b-ghost b-sm')}</div>`;
 }
 function styleFields(s) {
   const sty = styleOf(s), noDark = s.type === 'checkout';
@@ -280,7 +444,7 @@ function styleFields(s) {
 function refreshCanvas() {
   const vp = $('.st-vp'), sc = $('.st-scroll'); if (!vp) return;
   const pg = curPage(), y = sc.scrollTop; vp.innerHTML = renderPage(pg.draft, {edit: true, device: stDev(), bridge: bridgePage(pg) ? pg : null}); fitZoom(); sc.scrollTop = y;
-  rteToolbar(); restoreFocus();
+  syncElementOutline(); rteToolbar(); restoreFocus();
 }
 function refreshPanels({left = true, right = true} = {}) {
   const swap = (q, html) => { const el = $(q); if (!el) return; const y = el.scrollTop; el.innerHTML = html; el.scrollTop = y; };
@@ -292,17 +456,36 @@ const studioRefresh = (o = {}) => { refreshCanvas(); refreshPanels(o); };
 function syncChrome() {
   const pg = curPage(), tl = $('.st-title small'), pb = $('[data-act=st-publish]'), chip = $('.st-prod'), root = $('.studio');
   if (tl) tl.innerHTML = titleSmall(pg);
-  if (pb) pb.innerHTML = pubLabel(pageState(pg));
+  if (pb) pb.innerHTML = pubLabel(pg);
   if (chip) chip.outerHTML = prodChip(pg);
+  const h = getDraftHistory(pg);
+  const undo = $('[data-act=st-draft-undo]'), redo = $('[data-act=st-draft-redo]');
+  if (undo) undo.disabled = !h.undo.length;
+  if (redo) redo.disabled = !h.redo.length;
   root?.style.setProperty('--pbrand', pg.draft.theme.brand);
   for (const s of pg.draft.sections) { const sm = $(`.st-li[data-sid="${s.id}"] .st-li-b small`); if (sm && sm.textContent !== sectionTitle(s)) sm.textContent = sectionTitle(s); }
 }
 // soft selection: canvas and outline classes + inspector, without re-rendering the canvas (keeps the text cursor)
-function selectSection(id, {scroll = false} = {}) {
-  S.studio.sel = id; save();
+function syncElementOutline() {
+  const node = selectedElement();
+  $$('.st-vp .element-selected').forEach(el => el.classList.remove('element-selected'));
+  if (!node) return;
+  const section = canvasSection(S.studio.sel);
+  if (section) $$('[data-element]', section).forEach(el => el.classList.toggle('element-selected', el.dataset.element === node.id));
+}
+function selectSection(id, {scroll = false, element = null} = {}) {
+  const pg = curPage();
+  if (!pg?.draft.sections.some(s => s.id === id)) return;
+  S.studio.sel = id;
+  setElementSelection(pg, element);
+  const h = getDraftHistory(pg);
+  Object.assign(h.now, selectionState());
+  h.field = null;
+  save();
   $$('.st-vp .sp-s.sel').forEach(x => x.classList.remove('sel'));
   $$(`.st-vp .sp-s[data-sid="${id}"]`).forEach(x => x.classList.add('sel'));
   $$('.st-li').forEach(li => li.classList.toggle('on', li.dataset.sid === id));
+  syncElementOutline();
   refreshPanels({left: false});
   if (scroll) scrollToSel();
 }
@@ -318,7 +501,7 @@ function scrollToSel() {
 function focusField(sid, k, at = 'end') { S.studio.focus = {sid, k, at}; restoreFocus(); }
 function restoreFocus() {
   const f = S.studio.focus; if (!f) return;
-  const el = $(`.st-vp [data-ed="${f.sid}"][data-k="${f.k}"]`); if (!el) return;
+  const el = canvasSection(f.sid)?.querySelector(`[data-ed="${f.sid}"][data-k="${f.k}"]`); if (!el) return;
   S.studio.focus = null;
   el.focus({preventScroll: true});
   const r = document.createRange(); r.selectNodeContents(el); if (!noteOnly(el.textContent)) r.collapse(f.at !== 'end');
@@ -342,7 +525,7 @@ function fitZoom() {
 function studioAfter() {
   stRO?.disconnect();
   if ('ResizeObserver' in window && $('.st-stage')) { stRO = new ResizeObserver(fitZoom); stRO.observe($('.st-stage')); stRO.observe($('.st-vp')); }
-  fitZoom(); rteToolbar(); restoreStudioView(); restoreFocus();
+  fitZoom(); syncElementOutline(); rteToolbar(); restoreStudioView(); restoreFocus();
 }
 // full render that keeps the panels' and canvas' scroll positions
 function rerender() {
@@ -360,33 +543,73 @@ document.addEventListener('click', e => {
   if (document.activeElement === t && sel.isCollapsed && noteOnly(box.textContent)) sel.selectAllChildren(box);
 });
 // inspector fields
+function setStudioText(s, key, value) {
+  const price = parsedHeroPrice(s, curPage().type);
+  if (price && !Object.hasOwn(s.data, 'price')) {
+    if (key === 'cta' && !isRich(value)) {
+      s.data.cta = value + price.separator + price.price;
+      return;
+    }
+    if (key === 'cta' || key === 'price') {
+      s.data.cta = price.label;
+      s.data.price = price.price;
+      if (price.separator !== ' · ') s.data.priceSeparator = price.separator;
+    }
+  }
+  setPath(s.data, key, value);
+}
+function updateLineEditor(el, value) {
+  el.innerHTML = rtLineHTML(value);
+  const align = rtLineAlign(value);
+  if (align) el.dataset.rtAlign = align;
+  else delete el.dataset.rtAlign;
+}
 ON.input['st-f'] = el => {
   const s = SEL(); if (!s) return;
-  const k = el.dataset.k, v = el.type === 'number' ? Number(el.value) : el.value;
-  setPath(s.data, k, v); save();
+  const k = el.dataset.k;
+  const v = el.type === 'number' ? Number(el.value) : rtReplaceLine(getPath(s.data, k), el.value);
+  setStudioText(s, k, v); saveStudio(el);
   const live = $$(`.st-vp [data-ed="${s.id}"][data-k="${k}"]`);
-  if (live.length && typeof v === 'string') live.forEach(x => { x.textContent = v; });
+  if (live.length && el.type !== 'number') live.forEach(x => updateLineEditor(x, v));
   else refreshCanvas();
   syncChrome();
 };
-ON.change['st-fsel'] = el => { const s = SEL(); if (!s) return; setPath(s.data, el.dataset.k, el.value); save(); refreshCanvas(); syncChrome(); };
-// direct editing on the page: plain fields store text, rich fields store the structured model (via RTE.commit)
-ON.input['st-ed'] = el => {
-  if (el.dataset.rich != null) { rteInput(el); return; }
+ON.change['st-fsel'] = el => {
+  const s = SEL(); if (!s) return;
+  const k = el.dataset.k;
+  setPath(s.data, k, el.value); saveStudio(); refreshCanvas();
+  if ((s.type === 'hero' && k === 'art') || (s.type === 'image' && k === 'style')) refreshPanels({left: false});
+  else syncChrome();
+};
+ON.input['st-media-url'] = el => {
+  const s = SEL(), k = el.dataset.k;
+  if (!s || !(s.type === 'video' ? k === 'url' : usesHostedImage(s) && k === 'src')) return;
+  s.data[k] = el.value.trim(); saveStudio(el); syncChrome();
+  const message = $('#st-media-message');
+  if (message) message.textContent = studioMediaMessage(s);
+  const test = $('.st-right [data-act=st-test-video]');
+  if (test) test.disabled = !!parseVideo(s.data.url).error;
+};
+ON.change['st-media-url'] = () => refreshCanvas();
+ON.input['st-ed'] = el => rteInput(el);
+RTE.commit = (el, doc, typing) => {
   const s = secById(el.dataset.ed); if (!s) return;
-  const v = el.textContent.replace(/\s*\n\s*/g, ' ');
-  setPath(s.data, el.dataset.k, v); save();
-  $$(`.st-vp [data-ed="${s.id}"][data-k="${el.dataset.k}"]`).forEach(x => { if (x !== el) x.textContent = v; });   // mobile copies of a field
-  if (S.studio.sel === s.id) { const f = $(`.st-right [data-on=st-f][data-k="${el.dataset.k}"]`); if (f && f !== document.activeElement) f.value = v; }
+  const key = el.dataset.k, line = el.hasAttribute('data-rt-line'), value = line ? rtLineCompact(doc) : rtCompact(doc);
+  setStudioText(s, key, value); saveStudio(typing ? el : null);
+  $$(`.st-vp [data-ed="${s.id}"][data-k="${key}"]`).forEach(copy => {
+    if (copy === el) return;
+    if (line) updateLineEditor(copy, value);
+    else copy.innerHTML = rtHTML(value, {edit: true});
+  });
+  if (S.studio.sel === s.id) {
+    const f = $(`.st-right [data-on=st-f][data-k="${key}"]`);
+    if (f && f !== document.activeElement) f.value = rtPlain(value);
+    const pv = $(`.st-right [data-act=st-focus][data-v="${s.id}:${key}"] .ins-rich-prev`);
+    if (pv) pv.textContent = rtPlain(value).slice(0, 240);
+  }
   syncChrome();
 };
-RTE.commit = (el, doc) => {
-  const s = secById(el.dataset.ed); if (!s) return;
-  setPath(s.data, el.dataset.k, rtCompact(doc)); save();
-  if (S.studio.sel === s.id) { const pv = $(`.st-right [data-act=st-focus][data-v="${s.id}:${el.dataset.k}"] .ins-rich-prev`); if (pv) pv.textContent = rtPlain(doc).slice(0, 240); }
-  syncChrome();
-};
-ON.input['st-color'] = el => { PAGE().theme[el.dataset.k] = el.value; save(); refreshCanvas(); syncChrome(); };
+ON.input['st-color'] = el => { PAGE().theme[el.dataset.k] = el.value; saveStudio(el); refreshCanvas(); syncChrome(); };
 ON.change['st-page'] = el => {
   const pg = pageById(el.value);
   if (!canEditPage(studioActor(), pg)) return;
@@ -394,21 +617,43 @@ ON.change['st-page'] = el => {
   if (bridgePage(pg)) { go(affiliateEditorPath(pg)); return; }
   S.studio.pageId = pg.id; save(); render();
 };
-ON.change['st-ckafter'] = el => { if (!bridgePage(curPage())) { PAGE().mobile.checkoutAfter = el.value; save(); studioRefresh(); } };
+ON.change['st-ckafter'] = el => { if (!bridgePage(curPage())) { PAGE().mobile.checkoutAfter = el.value; saveStudio(); studioRefresh(); } };
+ON.change['st-page-font'] = el => {
+  const k = el.dataset.k, value = el.value, theme = PAGE().theme;
+  if (!Object.hasOwn(FONTS, value)) return;
+  if (k === 'font' && PAGE_FONTS.includes(value)) {
+    theme.font = value;
+    delete theme.headingFont;
+    delete theme.bodyFont;
+  } else if (k === 'headingFont' || k === 'bodyFont') {
+    if (value === pageFontKey(theme.font)) delete theme[k];
+    else theme[k] = value;
+  } else return;
+  saveStudio(); studioRefresh({right: false});
+};
+ON.input['st-disclosure'] = el => {
+  const pg = curPage();
+  if (!bridgePage(pg)) return;
+  const d = pg.draft.disclosure ||= defaultBridgeDisclosure(pg.owner.id);
+  d.text = el.value;
+  saveStudio(el);
+  $$('.st-vp [data-disclosure-text]').forEach(node => { node.textContent = bridgeDisclosureText(pg.draft, pg); });
+  syncChrome();
+};
 
 // Enter in a bullet adds the next bullet; Backspace in an empty bullet removes it
 ACT['st-ed-enter'] = el => {
   const s = secById(el.dataset.ed), m = el.dataset.k.match(/^items\.(\d+)$/);
-  if (s?.type === 'bullets' && m) { const i = +m[1]; s.data.items.splice(i + 1, 0, ''); save(); S.studio.focus = {sid: s.id, k: 'items.' + (i + 1)}; studioRefresh({left: false}); return; }
+  if (s?.type === 'bullets' && m) { const i = +m[1]; s.data.items.splice(i + 1, 0, ''); saveStudio(); S.studio.focus = {sid: s.id, k: 'items.' + (i + 1)}; studioRefresh({left: false}); return; }
   el.blur();
 };
 document.addEventListener('keydown', e => {
   if (e.key !== 'Backspace') return;
-  const el = e.target.closest?.('.st-vp [data-ed][contenteditable]:not([data-rich])'); if (!el || el.textContent !== '') return;
+  const el = e.target.closest?.('.st-vp [data-ed][data-rt-line][contenteditable]'); if (!el || el.textContent !== '') return;
   const s = secById(el.dataset.ed), m = el.dataset.k.match(/^items\.(\d+)$/);
   if (s?.type !== 'bullets' || !m) return;
   e.preventDefault();
-  const i = +m[1]; s.data.items.splice(i, 1); save();
+  const i = +m[1]; s.data.items.splice(i, 1); saveStudio();
   S.studio.focus = s.data.items.length ? {sid: s.id, k: 'items.' + Math.max(0, i - 1)} : null;
   studioRefresh({left: false});
 });
@@ -423,28 +668,91 @@ function insertSection(type, at) {
   const data = studioSectionDefaults(type, product(bridgePage(pg) ? pg.productId : doc.product), bridgePage(pg));
   const s = {id: nid(), type, show: {d: true, m: true}, data};
   doc.sections.splice(at == null || at < 0 ? doc.sections.length : Math.min(at, doc.sections.length), 0, s);
-  S.studio.sel = s.id; S.studio.itab = 'content'; save(); studioRefresh(); scrollToSel();
+  S.studio.sel = s.id; S.studio.itab = 'content'; saveStudio(); studioRefresh(); scrollToSel();
   return s;
 }
+function editStudioElement(action, dir) {
+  const pg = curPage(), node = selectedElement();
+  if (!node || !canEditPage(studioActor(), pg)) return;
+  const s = SEL();
+  const changed = action === 'remove' ? removeSectionElement(s, pg.type, node.id) : moveSectionElement(s, pg.type, node.id, dir);
+  if (!changed) return;
+  if (action === 'remove') setElementSelection(pg, null);
+  saveStudio();
+  studioRefresh();
+  if (action === 'remove') toastUndo(elementLabel(s, node) + ' removed');
+}
+document.addEventListener('focusin', e => {
+  const el = e.target.closest?.('.st-vp [data-element]'), section = el?.closest('[data-sid]');
+  if (section && (S.studio.sel !== section.dataset.sid || selectedElement()?.id !== el.dataset.element)) {
+    selectSection(section.dataset.sid, {element: el.dataset.element});
+  }
+});
+document.addEventListener('focusout', e => {
+  if (!e.target.closest?.('.studio')) return;
+  const h = draftHistories.get(curPage()?.id);
+  if (h?.field === e.target) h.field = null;
+});
+document.addEventListener('keydown', e => {
+  if (!$('.studio') || $('#modal')?.open || $('#st-pop')) return;
+  const text = e.target.closest?.('input,textarea,select,[contenteditable]');
+  if (e.key === 'Escape' && selectedElement() && !text) {
+    e.preventDefault(); selectSection(S.studio.sel);
+  }
+  if (text || e.altKey || !(e.ctrlKey || e.metaKey)) return;
+  const key = e.key.toLowerCase();
+  if (key !== 'z' && key !== 'y') return;
+  e.preventDefault();
+  applyDraftStep(key === 'y' || e.shiftKey ? 'redo' : 'undo');
+}, true);
 Object.assign(ACT, {
-  'st-pick': el => {
+  'st-pick': (el, event) => {
     const inCanvas = !!el.closest('.st-vp');
-    if (S.studio.sel === el.dataset.v) { if (!inCanvas) scrollToSel(); return; }
-    selectSection(el.dataset.v, {scroll: !inCanvas});
+    const id = inCanvas ? event?.target.closest('[data-element]')?.dataset.element : undefined;
+    if (S.studio.sel === el.dataset.v && selectedElement()?.id === id) { if (!inCanvas) scrollToSel(); return; }
+    selectSection(el.dataset.v, {scroll: !inCanvas, element: id});
   },
-  'st-panel': el => { if (bridgePage(curPage()) && el.dataset.v === 'listing') return; S.studio.panel = el.dataset.v; save(); refreshPanels({right: false}); },
+  'st-parent-section': () => selectSection(S.studio.sel),
+  'st-save-draft': () => {
+    if (!canEditPage(studioActor(), curPage())) return;
+    rteTypingFlush(RTE.cur);
+    if (persistStudioDraft()) toast('Draft saved');
+  },
+  'st-draft-undo': () => applyDraftStep('undo'),
+  'st-draft-redo': () => applyDraftStep('redo'),
+  'st-element-move': el => editStudioElement('move', +el.dataset.v),
+  'st-element-remove': () => editStudioElement('remove'),
+  'st-restore-layout': () => {
+    const pg = curPage(), s = pg && SEL();
+    if (!s || !hasExplicitElements(s, pg.type)) return;
+    if (!restoreSectionArrangement(s, pg.type)) { toast('Remaining elements already follow the original order'); return; }
+    saveStudio(); studioRefresh();
+    toast('Original order restored for remaining elements');
+  },
+  'st-panel': el => {
+    const bridge = bridgePage(curPage()), panel = el.dataset.v;
+    if ((bridge && panel === 'listing') || (!bridge && panel === 'disclosure')) return;
+    S.studio.panel = panel; save(); refreshPanels({right: false});
+  },
+  'st-disclosure-near': () => {
+    const pg = curPage();
+    if (!bridgePage(pg)) return;
+    const d = pg.draft.disclosure ||= defaultBridgeDisclosure(pg.owner.id);
+    d.nearButtons = d.nearButtons !== true;
+    saveStudio(); studioRefresh({right: false});
+  },
   'st-itab': el => { S.studio.itab = el.dataset.v; save(); refreshPanels({left: false}); },
   'st-dev': el => { S.studio.device = el.dataset.v; save(); render(); },
   'st-zoom': el => { S.studio.zoom = el.dataset.v; save(); $$('[data-act=st-zoom]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.v === el.dataset.v))); fitZoom(); },
-  'st-theme': el => { PAGE().theme[el.dataset.k] = el.dataset.v; save(); studioRefresh({right: false}); },
-  'st-lay': el => { setOpt(PAGE(), 'layout', el.dataset.k, el.dataset.v, LAYOUT_DEFAULT); save(); studioRefresh({right: false}); },
-  'st-lay-t': el => { const doc = PAGE(), k = el.dataset.v; setOpt(doc, 'layout', k, !layoutOf(doc)[k], LAYOUT_DEFAULT); save(); studioRefresh({right: false}); },
-  'st-sty': el => { const s = SEL(); if (!s) return; setOpt(s, 'style', el.dataset.k, el.dataset.v, STYLE_DEFAULT); save(); studioRefresh({left: false}); },
-  'st-sty-t': el => { const s = SEL(); if (!s) return; const k = el.dataset.v; setOpt(s, 'style', k, !styleOf(s)[k], STYLE_DEFAULT); save(); studioRefresh({left: false}); },
-  'st-mob': el => { const m = PAGE().mobile; m[el.dataset.v] = !m[el.dataset.v]; save(); studioRefresh(); },
-  'st-sync': () => { if (!bridgePage(curPage())) { PAGE().listingSync = !PAGE().listingSync; save(); refreshPanels({right: false}); } },
-  'st-bump': () => { const s = SEL(); if (!s || s.type !== 'checkout' || bridgePage(curPage())) return; s.data.bump = !s.data.bump; save(); studioRefresh({left: false}); },
-  'st-vis': el => { const [id, k] = el.dataset.v.split(':'); const s = secById(id); s.show[k] = !s.show[k]; save(); studioRefresh(); },
+  'st-theme': el => { PAGE().theme[el.dataset.k] = el.dataset.v; saveStudio(); studioRefresh({right: false}); },
+  'st-lay': el => { setOpt(PAGE(), 'layout', el.dataset.k, el.dataset.v, LAYOUT_DEFAULT); saveStudio(); studioRefresh({right: false}); },
+  'st-lay-t': el => { const doc = PAGE(), k = el.dataset.v; setOpt(doc, 'layout', k, !layoutOf(doc)[k], LAYOUT_DEFAULT); saveStudio(); studioRefresh({right: false}); },
+  'st-sty': el => { const s = SEL(); if (!s) return; setOpt(s, 'style', el.dataset.k, el.dataset.v, STYLE_DEFAULT); saveStudio(); studioRefresh({left: false}); },
+  'st-sty-t': el => { const s = SEL(); if (!s) return; const k = el.dataset.v; setOpt(s, 'style', k, !styleOf(s)[k], STYLE_DEFAULT); saveStudio(); studioRefresh({left: false}); },
+  'st-mob': el => { const m = PAGE().mobile; m[el.dataset.v] = !m[el.dataset.v]; saveStudio(); studioRefresh(); },
+  'st-sync': () => { if (!bridgePage(curPage())) { PAGE().listingSync = !PAGE().listingSync; saveStudio(); refreshPanels({right: false}); } },
+  'st-bump': () => { const s = SEL(); if (!s || s.type !== 'checkout' || bridgePage(curPage())) return; s.data.bump = !s.data.bump; saveStudio(); studioRefresh({left: false}); },
+  'st-vis': el => { const [id, k] = el.dataset.v.split(':'); const s = secById(id); s.show[k] = !s.show[k]; saveStudio(); studioRefresh(); },
   'st-move': el => { const [id, dir] = el.dataset.v.split(':'); moveSection(id, +dir); },
   'st-add-menu': el => { const doc = PAGE(), i = doc.sections.findIndex(x => x.id === S.studio.sel); S.studio.addAt = i < 0 ? doc.sections.length : i + 1; rtePop(el, addMenu(doc), 'pop-addmenu'); },
   'st-ins': el => { S.studio.addAt = +el.dataset.v; rtePop(el, addMenu(PAGE()), 'pop-addmenu'); },
@@ -457,23 +765,28 @@ Object.assign(ACT, {
   'st-dup': el => {
     const doc = PAGE(), i = doc.sections.findIndex(x => x.id === el.dataset.v), src = doc.sections[i];
     if (SECTIONS[src.type].max && doc.sections.filter(x => x.type === src.type).length >= SECTIONS[src.type].max) { toast('A page has one checkout. Use the mobile setting to place it differently on phones.'); return; }
-    const c = clone(src); c.id = nid(); doc.sections.splice(i + 1, 0, c); S.studio.sel = c.id; save(); studioRefresh(); scrollToSel(); toast(SECTIONS[src.type].label + ' duplicated');
+    const c = clone(src); c.id = nid(); doc.sections.splice(i + 1, 0, c); S.studio.sel = c.id; saveStudio(); studioRefresh(); scrollToSel(); toast(SECTIONS[src.type].label + ' duplicated');
   },
   'st-del': el => {
     const doc = PAGE(), i = doc.sections.findIndex(x => x.id === el.dataset.v); if (i < 0) return;
     const [gone] = doc.sections.splice(i, 1); if (doc.mobile.checkoutAfter === gone.id) doc.mobile.checkoutAfter = 'same';
-    S.studio.sel = doc.sections[Math.max(0, i - 1)]?.id; S.lastDeleted = {s: gone, i, page: curPage().id}; save(); studioRefresh(); toastUndo(SECTIONS[gone.type].label + ' deleted');
+    S.studio.sel = doc.sections[Math.max(0, i - 1)]?.id; saveStudio(); studioRefresh(); toastUndo(SECTIONS[gone.type].label + ' deleted');
   },
-  'st-undo-del': () => { const L = S.lastDeleted; if (!L || L.page !== curPage().id) return; PAGE().sections.splice(L.i, 0, L.s); S.studio.sel = L.s.id; S.lastDeleted = null; save(); studioRefresh(); scrollToSel(); },
+  'st-undo-del': () => {
+    const pg = curPage();
+    if (!pg || toastDraftStep?.page !== pg.id || toastDraftStep.step !== getDraftHistory(pg).now) return;
+    applyDraftStep('undo');
+    $('#toast').classList.remove('show');
+  },
   'st-item': el => {
     const s = SEL(), [k, i, op] = el.dataset.v.split(':'), arr = getPath(s.data, k), n = +i;
     if (op === 'del') arr.splice(n, 1);
     else { const j = n + (op === 'up' ? -1 : 1); if (j < 0 || j >= arr.length) return; [arr[n], arr[j]] = [arr[j], arr[n]]; }
-    save(); studioRefresh({left: false});
+    saveStudio(); studioRefresh({left: false});
   },
   'st-item-add': el => {
     const s = SEL(), k = el.dataset.v, f = SECTIONS[s.type].fields.find(x => x.k === k), arr = getPath(s.data, k);
-    arr.push(clone(f.add())); save(); studioRefresh({left: false});
+    arr.push(clone(f.add())); saveStudio(); studioRefresh({left: false});
     requestAnimationFrame(() => { const last = $$('.st-right .ins-items > li').pop(); last?.querySelector('input,textarea')?.focus(); last?.querySelector('input,textarea')?.select?.(); });
   },
   'st-focus': el => {
@@ -482,7 +795,28 @@ Object.assign(ACT, {
     if (!ed) { toast('This text is hidden in the current preview'); return; }
     focusField(sid, k);
   },
-  'st-upload': () => toast('Image upload would open here · prototype uses built-in art only'),
+  'st-test-video': el => {
+    const s = secById(el.dataset.v);
+    if (s?.type === 'video' && el.closest('.studio')) testStudioVideo(s);
+  },
+  'st-replace-media': el => {
+    const input = `.st-right [data-on=st-media-url][data-k="${el.dataset.v}"]`;
+    $(input)?.focus(); $(input)?.select();
+  },
+  'st-media-toggle': el => {
+    const s = SEL(), k = el.dataset.v;
+    if (!s || !(s.type === 'video' ? k === 'autoplay' : usesHostedImage(s) && k === 'decorative')) return;
+    s.data[k] = s.data[k] !== true; saveStudio(); studioRefresh({left: false});
+  },
+  'st-remove-media': () => {
+    const s = SEL(); if (!s) return;
+    if (s.type === 'video') { s.data.url = ''; delete s.data.autoplay; }
+    else if (usesHostedImage(s)) {
+      s.data[s.type === 'hero' ? 'art' : 'style'] = 'none';
+      for (const k of ['src', 'alt', 'decorative', 'imageSize', 'imageAlign']) delete s.data[k];
+    } else return;
+    saveStudio(); studioRefresh({left: false});
+  },
   'st-publish': () => {
     const pg = curPage(); if (!pg) return;
     const bridge = bridgePage(pg), p = product(bridge ? pg.productId : pg.draft.product), r = publishPage(pg, studioActor());
@@ -491,7 +825,7 @@ Object.assign(ACT, {
       return;
     }
     if (r.unchanged) { toast('No changes to publish · live page is revision ' + r.number); return; }
-    save(); rerender();
+    saveStudio(); rerender();
     const checks = bridge ? ['Affiliate disclosure shown on desktop and phone', 'Product buttons open the approved destination for ' + p.name]
       : ['Checkout connected to ' + p.name, 'Order bump shown unticked with its price', 'Buttons and checkout links reach the checkout visible on each screen size', pg.draft.listingSync ? 'Marketplace listing now uses this revision' : 'Marketplace listing keeps its default content'];
     checks.push('Earlier revisions are kept in History');
@@ -509,7 +843,7 @@ Object.assign(ACT, {
     openModal('Restore revision ' + n + ' as draft?', `<p>This replaces your current draft with revision ${n}. The live page ${pg.published ? 'stays at revision ' + pg.published : 'is unchanged'} until you republish.</p>`,
       {foot: btn('close-modal', 'Cancel', 'b-ghost') + btn('st-restore-ok', 'Restore as draft', 'b-primary', n)});
   },
-  'st-restore-ok': el => { const pg = curPage(), n = +el.dataset.v; if (restoreRevision(pg, n, studioActor())) { S.studio.sel = null; save(); closeModal(); render(); toast('Revision ' + n + ' restored as a draft · not live yet'); } },
+  'st-restore-ok': el => { const pg = curPage(), n = +el.dataset.v; if (restoreRevision(pg, n, studioActor())) { S.studio.sel = null; saveStudio(); closeModal(); render(); toast('Revision ' + n + ' restored as a draft · not live yet'); } },
   'st-new-page': () => {
     if (studioActor().role !== 'seller') return;
     const free = DEMO.CATALOG.filter(p => !pageForProductId(p.id));
@@ -539,9 +873,12 @@ function moveSection(id, dir) {
   const doc = PAGE(), i = doc.sections.findIndex(s => s.id === id), j = i + dir;
   if (j < 0 || j >= doc.sections.length) return;
   [doc.sections[i], doc.sections[j]] = [doc.sections[j], doc.sections[i]];
-  S.studio.sel = id; save(); studioRefresh(); scrollToSel();
+  S.studio.sel = id; saveStudio(); studioRefresh(); scrollToSel();
 }
+let toastDraftStep = null;
 function toastUndo(msg) {
+  const pg = curPage();
+  toastDraftStep = {page: pg.id, step: getDraftHistory(pg).now};
   const t = $('#toast'); t.innerHTML = `${esc(msg)} <button type="button" class="tlink" data-act="st-undo-del">Undo</button>`; t.classList.add('show');
   clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove('show'), 5000);
 }
@@ -554,7 +891,7 @@ document.addEventListener('drop', e => {
   const li = e.target.closest?.('.st-li'); if (!li || !dragId) return; e.preventDefault();
   const doc = PAGE(), from = doc.sections.findIndex(s => s.id === dragId), to = doc.sections.findIndex(s => s.id === li.dataset.sid);
   if (from < 0 || to < 0 || from === to) return;
-  const [s] = doc.sections.splice(from, 1); doc.sections.splice(to, 0, s); S.studio.sel = s.id; dragId = null; save(); studioRefresh(); scrollToSel();
+  const [s] = doc.sections.splice(from, 1); doc.sections.splice(to, 0, s); S.studio.sel = s.id; dragId = null; saveStudio(); studioRefresh(); scrollToSel();
 });
 
 /* =========================== BULLET SKILL IMPORT =========================== */
@@ -566,10 +903,10 @@ function productBrief() {
     const p = product(pg.productId);
     return [`Product: ${p.name} by ${p.maker}`, `Affiliate introduction: ${rtPlain(g('hero')?.sub || '')}`,
       'Use only verified facts and your own experience. Leave price and purchase terms to the vendor.',
-      `Current bullets:\n${(g('bullets')?.items || []).map(b => '- ' + b).join('\n')}`].join('\n');
+      `Current bullets:\n${(g('bullets')?.items || []).map(b => '- ' + rtPlain(b)).join('\n')}`].join('\n');
   }
-  return [`Product: Cutroom by Kite Studio`, `Price: $39 one-time, or $15/month`, `Who it is for: ${g('hero')?.eyebrow || ''}`, `Main promise: ${g('hero')?.headline || ''}`, `What it does: ${rtPlain(g('hero')?.sub || '')}`,
-    `Current bullets:\n${(g('bullets')?.items || []).map(b => '- ' + b).join('\n')}`, `Guarantee: ${g('guarantee')?.heading || 'none'}`].join('\n');
+  return [`Product: Cutroom by Kite Studio`, `Price: $39 one-time, or $15/month`, `Who it is for: ${rtPlain(g('hero')?.eyebrow)}`, `Main promise: ${rtPlain(g('hero')?.headline)}`, `What it does: ${rtPlain(g('hero')?.sub)}`,
+    `Current bullets:\n${(g('bullets')?.items || []).map(b => '- ' + rtPlain(b)).join('\n')}`, `Guarantee: ${rtPlain(g('guarantee')?.heading) || 'none'}`].join('\n');
 }
 function parseBullets(text) {
   const t = String(text || '').trim(); if (!t) return {format: 'empty', items: []};
@@ -638,10 +975,10 @@ Object.assign(ACT, {
   'imp-insert': () => {
     const items = parseBullets(S.imp.text).items.filter((_, i) => S.imp.pick?.[i] !== false);
     if (!items.length) { toast('Paste some bullets first'); return; }
-    const doc = PAGE(); let sec = doc.sections.find(s => s.type === 'bullets');
+    const doc = PAGE(); let sec = doc.sections.find(s => s.type === 'bullets' && renderedField(s, curPage().type, 'items'));
     if (!sec) { sec = {id: nid(), type: 'bullets', show: {d: true, m: true}, data: {heading: 'What you get', items: []}}; doc.sections.splice(2, 0, sec); }
     sec.data.items = S.imp.mode === 'append' ? [...sec.data.items, ...items] : items;
-    S.studio.sel = sec.id; S.studio.panel = 'content'; S.imp = {step: 1, text: '', mode: 'replace'}; save(); closeModal();
+    S.studio.sel = sec.id; S.studio.panel = 'content'; S.imp = {step: 1, text: '', mode: 'replace'}; saveStudio(); closeModal();
     render();
     scrollToSel(); toast(items.length + ' bullets inserted');
   },

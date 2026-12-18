@@ -69,7 +69,7 @@ const {launch} = require('./harness.cjs');
     const review = await makeDraft('cutroom', 'review');
     const path = await ev(`bridgePath(curPage())`);
     await check('Creation opens the existing Studio on an owned, product-bound bridge draft', `curPage().type==='bridge' && curPage().owner.id==='alex' && curPage().productId==='cutroom' && curPage().revisions.length===0 && !!$('.st-canvas .fmt-bar')`);
-    await check('Studio has the fixed disclosure and hides checkout and listing controls', `$('.st-vp .af-disclosure').compareDocumentPosition($('.st-vp .sp-btn')) & Node.DOCUMENT_POSITION_FOLLOWING && !$('.st-vp .af-disclosure [contenteditable]') && !$('[data-act=st-insert-ck],[data-act=st-panel][data-v=listing],[data-ckw]')`);
+    await check('Studio has a footer disclosure and hides checkout and listing controls', `($('.st-vp .sp-btn').compareDocumentPosition($('.st-vp .af-disclosure-footer')) & Node.DOCUMENT_POSITION_FOLLOWING) && !$('.st-vp .af-disclosure [contenteditable]') && !$('[data-act=st-insert-ck],[data-act=st-panel][data-v=listing],[data-ckw]')`);
     await clickOn('[data-act=st-add-menu]');
     await check('Add menu offers affiliate bonuses but excludes checkout and guarantee', `!!$('#st-pop [data-v=bonus]') && !$('#st-pop [data-v=checkout],#st-pop [data-v=guarantee]')`);
     await ev(`closePop()`);
@@ -91,11 +91,11 @@ const {launch} = require('./harness.cjs');
       pg.draft.sections[1].data.body = rt(P('Consider how much time you want to spend finding, trimming and exporting clips.'), P({text: 'See Cutroom’s current details', link: '@checkout'}));
       save(); render();
     })()`);
-    await check('Publishing rejects a changed product association, an inserted checkout and hidden purchase buttons', `(() => {
+    await check('Publishing rejects a changed product association, an inserted checkout and no visible phone destination', `(() => {
       const pg=curPage(), doc=clone(pg.draft);
       doc.product='wave';
       doc.sections.push(sec('checkout', SECTIONS.checkout.defaults(product('cutroom'))));
-      doc.sections.filter(s=>s.type==='hero'||s.type==='cta').forEach(s=>s.show.m=false);
+      doc.sections.forEach(s=>s.show.m=false);
       const ids=bridgeChecks(doc,pg).map(i=>i.id);
       return ['bridge-product','bridge-section','bridge-cta'].every(id=>ids.includes(id));
     })()`);
@@ -120,7 +120,7 @@ const {launch} = require('./harness.cjs');
     await shot('02-bridge-studio.png');
 
     await open(path);
-    await check('Public desktop bridge has the disclosure before buttons and no editor or checkout', `$('.af-disclosure').compareDocumentPosition($('.sp-btn')) & Node.DOCUMENT_POSITION_FOLLOWING && !$('.studio,.pv-bar,[data-ckw],[contenteditable]') && document.documentElement.scrollWidth<=innerWidth`);
+    await check('Public desktop bridge has its footer disclosure and no editor or checkout', `($('.sp-btn').compareDocumentPosition($('.af-disclosure-footer')) & Node.DOCUMENT_POSITION_FOLLOWING) && !$('.studio,.pv-bar,[data-ckw],[contenteditable]') && document.documentElement.scrollWidth<=innerWidth`);
     await check('Public CTA and semantic rich link share the protected affiliate and page route', `$$('.sp a.sp-btn,.sp .rt-ck').length===3 && $$('.sp a.sp-btn,.sp .rt-ck').every(a=>a.getAttribute('href')==='#/r/alex/cutroom/cutroom-review')`);
     await shot('03-published-bridge-desktop.png');
     await size(390, 844, true);

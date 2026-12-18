@@ -78,7 +78,7 @@ const PAGE_STATE_LABEL = {draft: 'Draft', published: 'Published', changes: 'Unpu
 // A new page is built fresh from a starter template (sections.js): its own document, its own section ids, no link back.
 // The record keeps only which template version it started from, for support and future migrations.
 function createPage(pid, tpl = 'starter') {
-  const g = PGS(), p = product(pid), tid = TEMPLATES[tpl] ? tpl : 'starter', t = TEMPLATES[tid];
+  const g = PGS(), p = product(pid), tid = PAGE_TYPES.sales.templates.includes(tpl) ? tpl : 'starter', t = TEMPLATES[tid];
   let slug = pid, n = 2;
   while (pageBySlug(slug)) slug = pid + '-' + n++;
   const id = 'pg_' + slug.replace(/[^a-z0-9]+/gi, '_'), doc = t.build(p);
@@ -99,18 +99,24 @@ function ctaNeeds(doc) {
   const need = {d: false, m: false}, why = {d: [], m: []};
   for (const s of doc.sections) {
     const label = SECTION_TYPES[s.type]?.[0] || s.type;
-    const leads = [];
-    if (s.type === 'hero' || s.type === 'cta') leads.push(label + ' button');
-    if (richFields(s.type).some(k => rtHasCheckoutLink(s.data[k]))) leads.push('checkout link in ' + label);
-    for (const k of ['d', 'm']) if (s.show[k] && leads.length) { need[k] = true; why[k].push(...leads); }
+    if (!pageAllowsSection('sales', s.type)) continue;
+    for (const k of ['d', 'm']) {
+      const destination = s.show[k] && authoredDestination(s, 'sales', k);
+      if (!destination) continue;
+      need[k] = true;
+      why[k].push(destination === 'button' ? label + ' button' : 'checkout link in ' + label);
+    }
   }
-  if (doc.mobile.stickyBar) { need.m = true; why.m.push('Sticky buy bar'); }
+  if (doc.mobile.stickyBar && checkoutVisibility(doc).exists) { need.m = true; why.m.push('Sticky buy bar'); }
   return {need, why};
 }
 // Blocking issues. Publishing is refused while any exist.
 function pageChecks(doc, pg) {
-  if (bridgePage(pg)) return bridgeChecks(doc, pg);
-  const issues = [], v = checkoutVisibility(doc), {need, why} = ctaNeeds(doc);
+  const type = bridgePage(pg) ? 'bridge' : 'sales';
+  return [...elementIssues(doc, type), ...PAGE_TYPES[type].checks(doc, pg)];
+}
+function salesPageChecks(doc) {
+  const issues = mediaIssues(doc), v = checkoutVisibility(doc), {need, why} = ctaNeeds(doc);
   if (!v.exists) {
     if (need.d || need.m) issues.push({id: 'no-checkout', text: 'Buttons or links on this page lead to checkout, but the page has no checkout section.', fix: 'Insert checkout in the Sections panel, or remove those buttons and links.'});
   } else {
@@ -125,12 +131,15 @@ function pageChecks(doc, pg) {
 /* ---------- publish / restore ---------- */
 function publishPage(pg, actor = SELLER_ACTOR) {
   if (!canEditPage(actor, pg)) return {ok: false, issues: [{id: 'owner', text: 'This page belongs to another workspace.', fix: 'Open a page you own.'}]};
-  const issues = pageChecks(pg.draft, pg);
+  const doc = bridgePage(pg) && !pg.draft.disclosure
+    ? {...pg.draft, disclosure: defaultBridgeDisclosure(pg.owner.id)} : pg.draft;
+  const issues = pageChecks(doc, pg);
   if (issues.length) return {ok: false, issues};
   const rev = publishedRev(pg);
-  if (rev && sameDoc(pg.draft, rev.doc)) return {ok: true, unchanged: true, number: rev.number};
+  if (rev && sameDoc(doc, rev.doc)) return {ok: true, unchanged: true, number: rev.number};
   const number = pg.revisions.reduce((m, r) => Math.max(m, r.number), 0) + 1;
-  pg.revisions.push(deepFreezeRev({number, at: Date.now(), note: number === 1 ? 'First publish' : 'Republished', doc: clone(pg.draft)}));
+  pg.revisions.push(deepFreezeRev({number, at: Date.now(), note: number === 1 ? 'First publish' : 'Republished', doc: clone(doc)}));
+  pg.draft = doc;
   pg.published = number;
   return {ok: true, number};
 }
@@ -150,6 +159,8 @@ function listingContent(p) {
   base.fullPage = pg.draft.slug;   // full-page link is public only when a published revision exists
   if (!rev.doc.listingSync) return {...base, reason: 'Listing sync is off in the published page'};
   const pick = t => rev.doc.sections.find(s => s.type === t);
-  const bl = (pick('bullets')?.data.items || []).filter(b => String(b).trim()), qs = pick('testimonials')?.data.items || [], h = pick('hero')?.data.headline;
-  return {bullets: bl.length ? bl : base.bullets, quotes: qs.slice(0, 2), lead: h || p.line, fullPage: base.fullPage, source: 'page', reason: 'Using published revision ' + rev.number};
+  const bl = (pick('bullets')?.data.items || []).map(rtPlain).filter(b => b.trim());
+  const qs = (pick('testimonials')?.data.items || []).slice(0, 2).map(q => ({quote: rtPlain(q.quote), name: rtPlain(q.name), role: rtPlain(q.role)}));
+  const h = rtPlain(pick('hero')?.data.headline);
+  return {bullets: bl.length ? bl : base.bullets, quotes: qs, lead: h || p.line, fullPage: base.fullPage, source: 'page', reason: 'Using published revision ' + rev.number};
 }
