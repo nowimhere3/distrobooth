@@ -247,6 +247,14 @@ Checkout shows the applicable product guarantee, and the receipt shows the terms
 
 Run `node tests/checkout-customization.cjs --screenshots screenshots/checkout-customization` from this folder for the browser checks and walkthrough.
 
+### Operation Simplify — Simple Studio
+
+Studio starts in **Simple**. Click the page to write and format text, or use **Outline** to jump between sections. **More → New sales page** creates the minimal starter for an eligible seller product. **Section settings** opens the inspector on demand. Use **Columns** for a plain split and **Add left / Add right** to place text, images, buttons or bullets where the section supports them. Videos open in a separate section.
+
+Switch to **Advanced** to edit a custom layout or reach detailed settings. Both modes edit the same draft. The choice lasts for the current browser tab’s session. Existing published pages and template choices are available as before. Preview the draft on **Phone** to check stacking before publishing.
+
+Run `node tests/simple-studio.cjs --screenshots screenshots/simple-studio` from this folder for the editor walkthrough and compatibility checks.
+
 ## Commercial decisions and remaining scope
 
 Stated by the Head Coach. The prototype phase notes above identify the features currently implemented.

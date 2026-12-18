@@ -35,7 +35,7 @@ const rejected = [
 ];
 
 (async () => {
-  const h = await launch();
+  const h = await launch({advancedStudio: true});
   const {ev, send, size, open, sleep, on, ok} = h;
   const output = process.argv[2] === '--screenshots' && process.argv[3];
   if (output) fs.mkdirSync(output, {recursive: true});

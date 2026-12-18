@@ -103,7 +103,7 @@ const PARTS = {
     ok('T: headline edits on the page update the draft, inspector and outline together', await ev(`(()=>{const h=PAGE().sections[0].data.headline;return / Today\\.$/.test(h)&&document.querySelector('textarea[data-k=headline]').value===h&&document.querySelector('.st-li small').textContent===h})()`));
     await ev(`(()=>{const t=document.querySelector('textarea[data-k=headline]');t.value='From the panel';t.dispatchEvent(new Event('input',{bubbles:true}))})()`);
     ok('T: inspector edits update the page', await ev(`document.querySelector('.st-vp h1').textContent`) === 'From the panel');
-    ok('T: there is no Simple/Advanced mode switch', await ev(`(()=>{const t=document.querySelector('.studio').innerText;return !/\\b(simple|advanced|beginner|expert) mode\\b/i.test(t)&&![...document.querySelectorAll('.studio button')].some(b=>/^(simple|advanced)$/i.test(b.textContent.trim()))})()`));
+    ok('T: Advanced retains inspector editing and exposes the Simple switch', await ev(`!!$('.st-right textarea[data-k=headline]') && $('[data-act=st-mode][data-v=advanced]').getAttribute('aria-pressed')==='true' && !!$('[data-act=st-mode][data-v=simple]')`));
   },
 
   /* =============== documents, templates, sections, revisions, listing =============== */
@@ -397,7 +397,7 @@ const PARTS = {
 (async () => {
   const names = want === 'all' ? Object.keys(PARTS) : [want];
   if (!names.every(n => PARTS[n])) { console.error('Unknown part. Use: ' + Object.keys(PARTS).join(', ')); process.exit(2); }
-  const h = await launch();
+  const h = await launch({advancedStudio: true});
   await h.size(1440, 900);
   for (const n of names) { try { await PARTS[n](h); } catch (e) { h.ok(`${n}: part ran to the end`, false, e.message); } await h.size(1440, 900); }
   await h.finish();

@@ -5,7 +5,7 @@ const path = require('node:path');
 const {launch} = require('./harness.cjs');
 
 (async () => {
-  const h = await launch();
+  const h = await launch({advancedStudio: true});
   const {ev, ok, open, size, sleep, clickOn, send} = h;
   const output = process.argv[2] === '--screenshots' && process.argv[3];
   if (output) fs.mkdirSync(output, {recursive: true});

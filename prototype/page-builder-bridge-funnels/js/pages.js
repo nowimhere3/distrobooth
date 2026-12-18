@@ -78,13 +78,13 @@ const PAGE_STATE_LABEL = {draft: 'Draft', published: 'Published', changes: 'Unpu
 
 // A new page is built fresh from a starter template (sections.js): its own document, its own section ids, no link back.
 // The record keeps only which template version it started from, for support and future migrations.
-function createPage(pid, tpl = 'starter') {
+function createPage(pid, tpl = 'starter', {minimal = false} = {}) {
   const g = PGS(), p = product(pid), tid = PAGE_TYPES.sales.templates.includes(tpl) ? tpl : 'starter', t = TEMPLATES[tid];
   let slug = pid, n = 2;
   while (pageBySlug(slug)) slug = pid + '-' + n++;
-  const id = 'pg_' + slug.replace(/[^a-z0-9]+/gi, '_'), doc = t.build(p);
+  const id = 'pg_' + slug.replace(/[^a-z0-9]+/gi, '_'), doc = minimal ? minimalSalesDoc(p) : t.build(p);
   doc.slug = slug;
-  g.byId[id] = {id, type: 'sales', template: {id: tid, version: t.version}, draft: doc, revisions: [], published: null};
+  g.byId[id] = {id, type: 'sales', template: {id: tid, version: minimal ? 2 : t.version}, draft: doc, revisions: [], published: null};
   g.order.push(id);
   return g.byId[id];
 }

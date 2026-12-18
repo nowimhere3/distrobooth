@@ -624,6 +624,7 @@ function fmtBar() {
     ${b('fb-link', 'link', 'Link (Ctrl+K)')}
     <i class="fb-sep"></i>${b('fb-list', 'ul', 'Bulleted list', 'ul')}${b('fb-list', 'ol', 'Numbered list', 'ol')}
     <i class="fb-sep"></i>${b('fb-align', 'alL', 'Align left', 'left')}${b('fb-align', 'alC', 'Align center', 'center')}${b('fb-align', 'alR', 'Align right', 'right')}
+    ${dd('fb-simple-align', 'Align', 'fb-simple-align')}${dd('fb-simple-more', 'More', 'fb-simple-more')}
     <i class="fb-sep"></i>${b('fb-clear', 'clearf', 'Clear formatting (Ctrl+\\)')}
   </div>`;
 }

@@ -40,7 +40,11 @@ const ok = (name, cond, extra = '') => results.push([cond ? 'PASS' : 'FAIL', nam
   const ev = async expr => { const r = await send('Runtime.evaluate', {expression: expr, returnByValue: true, awaitPromise: true}); if (r.result.exceptionDetails) throw new Error(expr.slice(0, 120) + ' -> ' + JSON.stringify(r.result.exceptionDetails.exception?.description)); return r.result.result.value; };
   await send('Runtime.enable'); await send('Page.enable'); await send('Network.enable');
   const size = (w, h, mobile) => send('Emulation.setDeviceMetricsOverride', {width: w, height: h, deviceScaleFactor: 1, mobile: !!mobile});
-  const hashTo = async h => { await ev(`location.hash==='#/${h}' ? render() : (location.hash='#/${h}')`); await sleep(250); };
+  const hashTo = async h => {
+    // Existing inspector flows run in Advanced. The dedicated suite covers the Simple default.
+    await ev(`${h === 'seller/studio' ? "sessionStorage.setItem(STUDIO_MODE_KEY, 'advanced'); editorMode='advanced';" : ''}location.hash==='#/${h}' ? render() : (location.hash='#/${h}')`);
+    await sleep(250);
+  };
   const fresh = async () => { await send('Page.navigate', {url: BASE + '#/hub'}); await sleep(500); await ev('localStorage.clear(); location.reload()'); await sleep(600); };
   const reload = async () => { await ev('location.reload()'); await sleep(600); };
   const total = sel => ev(`document.querySelector('${sel} .ck-line.tot b')?.textContent`);

@@ -132,7 +132,7 @@ function renderHero(s, x) {
   const markup = elementMarkup(s, x, {
     eyebrow: a => edText(x, s, 'eyebrow', d.eyebrow, 'div', 'sp-eyebrow', 'Small heading', a),
     headline: a => edHead(x, s, 'headline', d.headline, x.mainElement === 'headline' ? 'h1' : 'h2', x.mainElement === 'headline' ? '' : 'sp-hero-headline', 'Main headline', a),
-    sub: a => edRich(x, s, 'sub', 'sp-lead', 'Subheadline', a),
+    sub: a => explicit && !x.edit && !rtPlain(d.sub).trim() ? '' : edRich(x, s, 'sub', 'sp-lead', 'Subheadline', a),
     cta: a => edBtn(x, s, 'cta', 'big', a, combined, ctaLabel),
     price: a => price && !combined && !x.hidePromoPrice ? edText(x, s, 'price', d.price, 'span', 'sp-promo-price', 'Promotional price', a) : '',
     trust: a => x.bridge ? '' : `<small class="sp-trust"${a}>${icon('shield', 13)} ${x.edit || Object.hasOwn(d, 'trust') ? edText(x, s, 'trust', d.trust ?? trustLineFor(x.terms), 'span', '', 'Trust line') : esc(trustLineFor(x.terms))}</small>`,
@@ -439,6 +439,19 @@ const baseDoc = (p, theme, layout) => ({
   product: p.id, slug: p.id, theme: {font: 'sans', brand: p.color, bg: '#fbf8f3', radius: 'round', ...theme},
   mobile: {stickyBar: true, compactHero: true, collapseBullets: true, checkoutAfter: 'same'}, listingSync: true, ...(layout ? {layout} : {}), sections: [],
 });
+function minimalSalesDoc(p) {
+  const doc = baseDoc(p, {}, {width: 'narrow', dividers: false});
+  doc.mobile.stickyBar = false;
+  const hero = sec('hero', {headline: p.line, sub: '', art: 'none', align: 'center'}, {style: {align: 'center'}});
+  hero.els = [{id: 'headline', t: 'headline'}, {id: 'sub', t: 'text'}];
+  hero.elsVersion = ELEMENT_VERSION;
+  doc.sections = [
+    hero,
+    sec('bullets', {heading: 'What you get', items: [p.perks || '[Write what the buyer gets]']}, {style: {align: 'center'}}),
+    sec('checkout', secDefault('checkout', p)),
+  ];
+  return doc;
+}
 const TEMPLATES = {
   starter: {
     name: 'Quick start', version: 1, desc: 'Headline, bullets, checkout and guarantee. Ready to publish as is.',

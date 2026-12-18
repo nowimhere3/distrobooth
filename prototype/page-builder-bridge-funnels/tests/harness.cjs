@@ -9,7 +9,7 @@ const CHROME = [process.env.CHROME, process.env.CHROME_PATH, 'C:/Program Files/G
 const MIME = {'.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.svg': 'image/svg+xml'};
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
-async function launch() {
+async function launch({advancedStudio = false} = {}) {
   if (!CHROME) throw new Error('Chrome or Edge not found. Set CHROME=<path>.');
   const server = http.createServer((req, res) => {
     const f = path.resolve(ROOT, '.' + decodeURIComponent(req.url.split('?')[0]));
@@ -44,9 +44,11 @@ async function launch() {
   const size = (w, h, mobile) => send('Emulation.setDeviceMetricsOverride', {width: w, height: h, deviceScaleFactor: 1, mobile: !!mobile});
   const ready = async () => { for (let i = 0; i < 80; i++) { try { if (await ev(`document.readyState==='complete' && typeof render==='function' && !!document.querySelector('#view')`)) return; } catch { /* navigating */ } await sleep(50); } };
   const reload = async () => { await ev('window.__old=1;location.reload()'); for (let i = 0; i < 80; i++) { try { if (!(await ev('window.__old'))) break; } catch { /* navigating */ } await sleep(40); } await ready(); };
+  const seedMode = advancedStudio ? "sessionStorage.setItem(STUDIO_MODE_KEY, 'advanced'); editorMode = 'advanced';" : '';
   const open = async hash => { await ev(`location.hash==='#/${hash}' ? render() : (location.hash='#/${hash}')`); await sleep(150); };
-  const fresh = async () => { await ev('localStorage.clear(); sessionStorage.clear()'); await reload(); };
+  const fresh = async () => { await ev('localStorage.clear(); sessionStorage.clear(); ' + seedMode); await reload(); };
   await send('Page.navigate', {url: origin + '/index.html#/hub'}); await ready();
+  if (advancedStudio) await ev(seedMode);
 
   /* real input */
   const KEYS = {Enter: ['Enter', 13, '\r'], Backspace: ['Backspace', 8], End: ['End', 35], Home: ['Home', 36], Escape: ['Escape', 27]};
