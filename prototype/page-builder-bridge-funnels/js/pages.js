@@ -1,6 +1,6 @@
 'use strict';
 /* Page document collection with draft / published revisions (Phase 0, part B).
-   - A page is {id, type, draft, revisions[], published}. type is always 'sales' for now.
+   - A page is {id, type, draft, revisions[], published}. Bridge records also have an affiliate owner and locked product.
    - The draft is the only editable copy. Studio edits touch the draft and nothing public.
    - Publishing validates, then appends an immutable revision (deep copy of the draft).
    - Public routes and the marketplace listing read ONLY the published revision.
@@ -44,9 +44,28 @@ function PGS() {
   return S.pages;
 }
 const pageById = id => PGS().byId[id] || null;
-const pageBySlug = slug => PGS().order.map(id => PGS().byId[id]).find(pg => pg.draft.slug === slug) || null;
+const pageList = () => PGS().order.map(pageById);
+const pageBySlug = slug => pageList().find(pg => pg.type === 'sales' && pg.draft.slug === slug) || null;
 const pageForProductId = pid => PGS().order.map(id => PGS().byId[id]).find(pg => pg.type === 'sales' && pg.draft.product === pid) || null;
-const curPage = () => pageById(S.studio.pageId) || pageById(PGS().order[0]);
+const SELLER_ACTOR = {role: 'seller'};
+const bridgePage = pg => pg?.type === 'bridge';
+function canEditPage(actor, pg) {
+  if (!pg || !actor) return false;
+  if (actor.role === 'seller') return pg.type === 'sales' && (!pg.owner || pg.owner.role === 'seller');
+  return actor.role === 'affiliate' && bridgePage(pg) && pg.owner?.role === actor.role && pg.owner.id === actor.id;
+}
+const pagesFor = actor => pageList().filter(pg => canEditPage(actor, pg));
+const affiliateStudioId = () => CURRENT.path.match(/^a\/studio\/([\w-]+)$/)?.[1];
+const studioActor = () => CURRENT.path.startsWith('a/studio/') ? affiliateActor() : SELLER_ACTOR;
+function curPage() {
+  const actor = studioActor();
+  if (actor.role === 'affiliate') {
+    const pg = pageById(affiliateStudioId());
+    return canEditPage(actor, pg) ? pg : null;
+  }
+  const pg = pageById(S.studio.pageId);
+  return canEditPage(actor, pg) ? pg : pagesFor(actor)[0];
+}
 const publishedRev = pg => pg.published ? pg.revisions.find(r => r.number === pg.published) || null : null;
 const sameDoc = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 function pageState(pg) {
@@ -61,7 +80,7 @@ const PAGE_STATE_LABEL = {draft: 'Draft', published: 'Published', changes: 'Unpu
 function createPage(pid, tpl = 'starter') {
   const g = PGS(), p = product(pid), tid = TEMPLATES[tpl] ? tpl : 'starter', t = TEMPLATES[tid];
   let slug = pid, n = 2;
-  while (g.order.some(id => g.byId[id].draft.slug === slug)) slug = pid + '-' + n++;
+  while (pageBySlug(slug)) slug = pid + '-' + n++;
   const id = 'pg_' + slug.replace(/[^a-z0-9]+/gi, '_'), doc = t.build(p);
   doc.slug = slug;
   g.byId[id] = {id, type: 'sales', template: {id: tid, version: t.version}, draft: doc, revisions: [], published: null};
@@ -89,7 +108,8 @@ function ctaNeeds(doc) {
   return {need, why};
 }
 // Blocking issues. Publishing is refused while any exist.
-function pageChecks(doc) {
+function pageChecks(doc, pg) {
+  if (bridgePage(pg)) return bridgeChecks(doc, pg);
   const issues = [], v = checkoutVisibility(doc), {need, why} = ctaNeeds(doc);
   if (!v.exists) {
     if (need.d || need.m) issues.push({id: 'no-checkout', text: 'Buttons or links on this page lead to checkout, but the page has no checkout section.', fix: 'Insert checkout in the Sections panel, or remove those buttons and links.'});
@@ -103,8 +123,9 @@ function pageChecks(doc) {
 }
 
 /* ---------- publish / restore ---------- */
-function publishPage(pg) {
-  const issues = pageChecks(pg.draft);
+function publishPage(pg, actor = SELLER_ACTOR) {
+  if (!canEditPage(actor, pg)) return {ok: false, issues: [{id: 'owner', text: 'This page belongs to another workspace.', fix: 'Open a page you own.'}]};
+  const issues = pageChecks(pg.draft, pg);
   if (issues.length) return {ok: false, issues};
   const rev = publishedRev(pg);
   if (rev && sameDoc(pg.draft, rev.doc)) return {ok: true, unchanged: true, number: rev.number};
@@ -113,7 +134,8 @@ function publishPage(pg) {
   pg.published = number;
   return {ok: true, number};
 }
-function restoreRevision(pg, number) {
+function restoreRevision(pg, number, actor = SELLER_ACTOR) {
+  if (!canEditPage(actor, pg)) return false;
   const rev = pg.revisions.find(r => r.number === number);
   if (!rev) return false;
   pg.draft = clone(rev.doc);   // becomes the working draft; the live page is untouched until republished

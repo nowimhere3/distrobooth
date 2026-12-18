@@ -14,6 +14,8 @@ Visit [the local demo](http://127.0.0.1:8080/). No app dependencies or build ste
 
 **Rebrand once:** change `BRAND` in [site/config.js](site/config.js). The name, heading line and accent color are separate from storage keys, link codes and order IDs. The sample catalog is in the same file. The featured Cutroom illustration is original inline SVG in [site/app.js](site/app.js). No third-party images or fonts are loaded.
 
+**Preview version labels.** At a major feature milestone, increment the active prototype’s display version and update its milestone name in the entry page’s HTML title. The app header reads that same title. Keep the existing folder, routes, and storage namespace.
+
 ## Quick walkthroughs
 
 1. **Discover → checkout → earned upgrade.** Search or filter eight launches, save or upvote, open a product and add it to the cart. Or click **Try checkout** for a fresh $39 demo order. Pick Stripe or PayPal (both simulated), then complete the purchase. The receipt already exists. Buy the normal $20 upgrade, skip everything, or choose **Refer for a discount**. Creating a link is optional. Try **Visit as a friend**, complete and verify a fictional email signup, then click **View referrer progress**. No purchase is required for the friend. Simulate the remaining signups to see $10 at five and free at ten. Claiming an upgrade requires an explicit click. The first cart item defines the optional upgrade in this demo.

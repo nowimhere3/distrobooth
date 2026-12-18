@@ -56,12 +56,14 @@ const priceLine = p => { const q = quote(p); return usdC(q.total) + (q.plan === 
 function deepFreeze(o) { Object.values(o).forEach(v => v && typeof v === 'object' && deepFreeze(v)); return Object.freeze(o); }
 function placeOrder(p) {
   const e = ENT(), s = session(p), q = quote(p), o = offerOf(p);
+  const attribution = orderAffiliateTouch(p.id, s.email, e.orders);
   e.seq++;
   const order = deepFreeze({
     id: 'KS-' + (10480 + e.seq), at: Date.now(), test: true, status: 'simulated',
     productId: p.id, productName: p.name, offerId: o.id, plan: q.plan, planLabel: o.plans[q.plan].label,
     lines: q.lines.map(l => ({...l})), discountCents: q.off, couponNote: q.note && q.off ? q.note : '', totalCents: q.total,
     email: s.email, hasBump: !!q.bump, bumpName: q.bump ? o.bump.name : null, bumpOfferCents: o.bump ? o.bump.cents : 0,
+    ...(attribution ? {attribution} : {}),
   });
   e.orders.push(order);
   e.post[order.id] = {joined: false, declined: false, bought: false};

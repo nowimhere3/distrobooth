@@ -4,6 +4,7 @@
      node tests/studio.cjs text       rich text, safety, undo
      node tests/studio.cjs pages      documents, templates, sections, revisions, listing
      node tests/studio.cjs layout     widths, previews, checkout targets
+     node tests/studio.cjs nav        preview bar and viewport, returning to the editor, live tab, cross-tab saves
    Parts use separate browsers and storage, so they can run at the same time. */
 const {launch} = require('./harness.cjs');
 const want = process.argv[2] || 'all';
@@ -308,6 +309,88 @@ const PARTS = {
     await clickOn('.st-vp .sp-checkout.hide-m [data-ckw]', {fx: .8, fy: .3});
     ok('C: clicking the checkout in the Studio selects it and never buys', await ev(`S.studio.sel`) === 'checkout' && await ev(`S.ent.orders.length`) === orders && /studio/.test(await ev(`location.hash`)), await ev(`JSON.stringify([S.studio.sel,S.ent.orders.length,location.hash,document.querySelector('.st-scroll').scrollTop])`));
     await clickOn('.st-vp .sp-hero .sp-btn').catch(() => {}); ok('C: buttons in the Studio are editable text, not links', await ev(`document.querySelectorAll('.st-vp a[data-act=goto-checkout]:not(.sp-buybar a)').length`) === 0);
+  },
+
+  /* =============== preview navigation and device controls (Build 1) =============== */
+  async nav(h) {
+    const {ev, send, size, open, fresh, type, clickOn, ok, sleep} = h;
+    const shown = sel => ev(`[...document.querySelectorAll(${JSON.stringify(sel)})].filter(e=>e.checkVisibility()).length`);
+    const where = () => ev(`(()=>{const sc=document.querySelector('.st-scroll'),el=document.querySelector('.st-vp .sp-s[data-sid="'+S.studio.sel+'"]');return {page:document.querySelector('.studio').dataset.page,sel:S.studio.sel,panel:S.studio.panel,device:S.studio.device,y:sc.scrollTop,win:scrollY,hash:location.hash}})()`);
+    const back = async () => { await clickOn('.pv-bar [data-act=pv-back]'); await sleep(250); };
+    const sameSpot = (a, b) => a.page === b.page && a.sel === b.sel && a.panel === b.panel && a.device === b.device && Math.abs(a.y - b.y) <= 40 && Math.abs(a.win - b.win) <= 40;
+    const park = async (sec, extra = 140) => { await ev(`selectSection('${sec}',{scroll:true})`); await sleep(900); await ev(`document.querySelector('.st-scroll').scrollTop+=${extra}`); await sleep(60); };
+
+    await fresh(); await open('seller/studio');
+    ok('N: the Studio shows exactly one Desktop/Phone switch', await shown('[data-act=st-dev]') === 2 && await ev(`document.querySelectorAll('[data-act=device]').length`) === 0);
+    ok('N: prototype controls sit in a closed Prototype menu', await shown('[data-act=reset]') === 0 && await shown('.pb-menu summary') === 1);
+    await clickOn('.pb-menu summary'); ok('N: the menu opens with Labels and Reset', await shown('.pb-pop [data-act=labels]') === 1 && await shown('.pb-pop [data-act=reset]') === 1);
+    await clickOn('.st-top'); ok('N: clicking elsewhere closes it', await shown('[data-act=reset]') === 0);
+    await open('hub'); await clickOn('.pb-menu summary'); ok('N: other screens keep the phone frame option inside the menu', await shown('.pb-pop [data-act=device]') === 2);
+    await ev(`S.device='mobile';save()`); await open('seller/studio');
+    ok('N: the prototype phone frame never wraps the Studio', await ev(`!document.querySelector('#phone-frame')&&!!document.querySelector('.st-body')`));
+    await open('shop'); await sleep(500);
+    await ev(`document.querySelector('#phone-frame').contentWindow.location.hash='#/seller/studio'`); await sleep(700);
+    ok('N: a Studio link followed inside the phone frame opens in the full window', await ev(`location.hash==='#/seller/studio'&&!document.querySelector('#phone-frame')&&!!document.querySelector('.st-body')`));
+    await ev(`S.device='desktop';save()`);
+
+    // draft preview, desktop
+    await fresh(); await open('seller/studio'); await ev(`ACT['st-panel']({dataset:{v:'theme'}})`); await park('benefits');
+    let before = await where();
+    await clickOn('a[href*="preview=1"]'); await sleep(250);
+    ok('N: draft preview has a Back to editor bar', await shown('.pv-bar [data-act=pv-back]') === 1);
+    await ev(`window.scrollTo(0,99999)`); await sleep(120);
+    ok('N: the bar stays on screen at any scroll position', await ev(`(()=>{const b=document.querySelector('.pv-bar').getBoundingClientRect(),h=document.querySelector('.pbar').getBoundingClientRect().bottom;return Math.abs(b.top-h)<=1&&b.bottom<innerHeight})()`), await ev(`JSON.stringify([document.querySelector('.pv-bar').getBoundingClientRect().top,scrollY])`));
+    await back(); let after = await where();
+    ok('N: Back to editor restores page, section, panel, device and canvas position', sameSpot(before, after), JSON.stringify([before, after]));
+    await clickOn('a[href*="preview=1"]'); await sleep(200); await ev(`history.back()`); await sleep(350); after = await where();
+    ok('N: browser Back restores the same', sameSpot(before, after), JSON.stringify([before, after]));
+
+    // viewport follows the Studio, and switching it in preview leaves the Studio alone
+    await ev(`ACT['st-dev']({dataset:{v:'mobile'}})`); await sleep(200); await park('quotes', 80); before = await where();
+    await clickOn('a[href*="preview=1"]'); await sleep(900);
+    ok('N: preview opens in the Studio’s phone view as a real 390px viewport', await ev(`document.querySelector('#preview-frame').contentWindow.innerWidth`) === 390);
+    ok('N: the frame shows the draft page without a second bar or app chrome', await ev(`(()=>{const d=document.querySelector('#preview-frame').contentDocument;return !!d.querySelector('.sp')&&!d.querySelector('.pv-bar')&&!d.querySelector('.pbar')&&!d.querySelector('.studio')})()`));
+    await ev(`(()=>{const w=document.querySelector('#preview-frame').contentWindow;w.__alive=1;const b=w.document.querySelector('[data-on=ck-bump]');b.click()})()`); await sleep(300);
+    ok('N: using the checkout inside the phone frame does not reload it', await ev(`document.querySelector('#preview-frame').contentWindow.__alive`) === 1);
+    await clickOn('.pv-bar [data-act=pv-dev][data-v=d]'); await sleep(200);
+    ok('N: the preview can switch to desktop', await ev(`!document.querySelector('#preview-frame')&&!!document.querySelector('.hosted > .sp')`));
+    await back(); after = await where();
+    ok('N: returning keeps the Studio on the phone view at the same place', sameSpot(before, after), JSON.stringify([before, after]));
+    await ev(`ACT['st-dev']({dataset:{v:'desktop'}})`); await sleep(200);
+    await clickOn('a[href*="preview=1"]'); await sleep(200);
+    ok('N: desktop Studio opens a desktop preview', await ev(`!document.querySelector('#preview-frame')`)); await back();
+
+    // narrow window: the whole window scrolls too
+    await size(900, 700); await open('seller/studio'); await park('faq', 0); await ev(`window.scrollTo(0,260)`); before = await where();
+    await ev(`location.hash='#/page/cutroom?preview=1'`); await sleep(250); await back(); after = await where();
+    ok('N: a narrow window returns to the same window and canvas position', sameSpot(before, after), JSON.stringify([before, after]));
+    await size(390, 844, true); await open('page/cutroom?preview=1');
+    ok('N: a real phone gets the page itself, no frame and no size switch', await ev(`!document.querySelector('#preview-frame')&&!document.querySelector('.pv-bar .seg')&&!!document.querySelector('.pv-bar [data-act=pv-back]')&&document.documentElement.scrollWidth<=innerWidth`));
+    await size(1440, 900);
+
+    // live page opens beside the editor
+    await fresh(); await open('seller/studio');
+    ok('N: View live is set to open a new tab', await ev(`(()=>{const a=[...document.querySelectorAll('.st-top a')].find(x=>/View live/.test(x.textContent));return a.target==='_blank'&&/noopener/.test(a.rel)})()`));
+    const tabs = async () => (await send('Target.getTargets')).result.targetInfos.filter(t => t.type === 'page').length;
+    const n0 = await tabs();
+    await clickOn('.st-top a[target=_blank]'); await sleep(900);
+    ok('N: clicking it opens one and the editor stays put', await tabs() === n0 + 1 && await ev(`location.hash==='#/seller/studio'&&!!document.querySelector('.st-body')`));
+    await open('page/cutroom');
+    ok('N: the public page shows no seller controls', await ev(`!document.querySelector('.pv-bar,.unpub,.studio,[data-act=pv-back],.sp [contenteditable]')`));
+
+    // saves from another document
+    await fresh(); await open('seller/studio'); await ev(`ACT['st-panel']({dataset:{v:'listing'}})`);
+    await ev(`(()=>{const f=document.createElement('iframe');f.id='other';f.style.cssText='position:fixed;left:-2000px;width:600px;height:400px';f.src='index.html?embed=1#/shop';document.body.append(f)})()`); await sleep(900);
+    const other = js => ev(`document.querySelector('#other').contentWindow.eval(${JSON.stringify(js)})`);
+    await clickOn('.st-vp h1'); await ev(`window.__h1=document.activeElement`);
+    await other(`S.filters.range=7; S.studio.panel='content'; S.studio.sel='faq'; save()`); await sleep(250);
+    await type('Z');
+    ok('N: an unrelated save elsewhere leaves the cursor, selection and panel alone', await ev(`document.activeElement===window.__h1&&window.__h1.isConnected&&/Z/.test(window.__h1.textContent)&&S.studio.sel==='hero'&&S.studio.panel==='listing'&&S.filters.range===7`), await ev(`JSON.stringify([document.activeElement.tagName,S.studio.sel,S.studio.panel,S.filters.range])`));
+    await other(`pageById('pg_wave').draft.sections[0].data.headline='Other page edit'; save()`); await sleep(250);
+    ok('N: an edit to a different page does not redraw this one', await ev(`window.__h1.isConnected&&pageById('pg_wave').draft.sections[0].data.headline==='Other page edit'`));
+    await other(`pageById('pg_cutroom').draft.sections[0].data.headline='Changed in another tab'; save()`); await sleep(300);
+    ok('N: a change to the open page is shown, keeping this tab’s panel and selection', await ev(`document.querySelector('.st-vp h1').textContent==='Changed in another tab'&&S.studio.sel==='hero'&&S.studio.panel==='listing'`));
+    await ev(`document.querySelector('#other').remove()`);
   },
 };
 

@@ -1,6 +1,6 @@
 # DistroBooth · Page Builder, Bridge Pages & Funnels (Interactive Prototype)
 
-> **Branch:** `feature/page-builder-bridge-funnels` (from approved V2 checkpoint `d29504f`). This folder is a copy of `prototype/opus-one-page-update/`, which is preserved unchanged, as is the `site/` marketplace. Sections are in the order the work was done; the newest is **Universal Page Studio**. The inherited V2 documentation starts after "Commercial decisions".
+> **Branch:** `feature/page-builder-bridge-funnels` (from approved V2 checkpoint `d29504f`). This folder is a copy of `prototype/opus-one-page-update/`. The V2 prototype and `site/` marketplace remain separate. The latest addition is **Affiliate Bridge Pages Foundation**.
 
 ## Foundation Integrity A: checkout, quote, order and receipt
 
@@ -113,15 +113,36 @@ node prototype/page-builder-bridge-funnels/tests/studio.cjs layout   # 39: width
 node prototype/page-builder-bridge-funnels/tests/regression.cjs      # 206 earlier checks, file unchanged
 ```
 
-`studio.cjs` with no argument runs all 136. Set `CHROME=` if Chrome or Edge is not found.
+`studio.cjs` with no argument runs all 163. Set `CHROME=` if Chrome or Edge is not found.
 
 **Limits:** headlines, buttons and list items (bullets, benefits, quotes, FAQ) are plain text styled by the page design. Images use built-in product art and video is a placeholder (no uploads or embeds). One sales page per product, as before. Checkout is inert inside the Studio. Undo covers text while you are editing it and the last deleted section, not every change. The Studio is usable on a phone but designed for a desktop window. Everything is stored in this browser only.
 
 **Not in this Play:** affiliate bridge pages, JV pages, funnels, timed video reveals, subscription trials, affiliate pixels, Simple/Advanced modes.
 
-## Commercial decisions recorded for future phases (not implemented)
+## Studio Build 1: preview and device controls
 
-Stated by the Head Coach; none of this is built yet.
+- **One Desktop/Phone switch** in the Studio. The prototype's phone frame, Labels and Reset are in the top bar's **Prototype** menu; the phone frame never wraps the Studio or draft preview.
+- **Draft preview** has a bar that stays on screen with **Back to editor** and its own Desktop/Phone switch. It opens at the Studio's choice; Phone is a real 390 px viewport. On a real phone the page shows directly.
+- **Returning** (the button or browser Back) restores page, selection, panel, device and scroll position. Scroll is kept per tab.
+- **View live** and "Open published page" open a new tab.
+- **Saves from another tab** redraw the Studio or a page only if what it shows changed; this tab keeps its own selection, panel and device.
+- Tests: `node prototype/page-builder-bridge-funnels/tests/studio.cjs nav` (27 checks).
+
+## Affiliate Bridge Pages Foundation
+
+Open **Affiliate** in the prototype bar or choose **Promoting → Get link** in the marketplace. Select a product to copy a direct link or create a **Product review**, **Video-led recommendation**, or **Bonus-led recommendation**. The two named demo affiliates are selectable personas for testing page ownership in the same browser.
+
+- The workspace lists each persona’s pages and their draft or published status. Pages have a locked product and use the existing Studio, rich text, preview, and revision history. Publish directly from Studio after replacing the bracketed prompts. Published links use `#/go/:affiliate/:slug` and render the selected live revision. Editing or restoring a draft leaves that revision intact.
+- The shared renderer places a fixed affiliate disclosure ahead of all sections. Product buttons and **Vendor product page** rich-text links take visitors to the product’s published sales page or marketplace listing. Bridge pages have no checkout, listing sync, or editable purchase destination.
+- Direct and bridge redirects record the last valid product-specific affiliate touch in the browser tab for up to 30 days. A qualifying first simulated order snapshots the affiliate, product and mode, plus the bridge page ID when applicable. Self-referrals and repeat buyers do not receive a snapshot. Participant rewards and the existing checkout quote are separate.
+- Product art and gradients work as before. Video stays a labelled placeholder and bonus blocks describe affiliate-provided content. Hosted images, uploads, real video playback, verified bonus delivery, refunds and commissions require later work.
+- These are client-side prototype controls with simulated personas. Bridge links open pages in the browser profile where the revision was saved. Shared publishing, authenticated access, and server-verified attribution require a backend. The disclosure demonstrates fixed placement and wording for the prototype.
+
+Run `node prototype/page-builder-bridge-funnels/tests/affiliate.cjs` from `distrobooth-main` for the repeatable affiliate browser checks. Review the [desktop and mobile screenshots](screenshots/affiliate-bridge-pages/).
+
+## Commercial decisions and remaining scope
+
+Stated by the Head Coach. The prototype phase notes above identify the features currently implemented.
 
 - Affiliates earn commission on the **entire attributed funnel**: order bumps, upsells and downsells. This is standard behavior, not a seller opt-in.
 - Affiliates and viral participants are **separate promotion roles** for the same offer.
@@ -142,7 +163,7 @@ A connected, zero-dependency static prototype exploring DistroBooth's next produ
 ## Non-interference & safety boundaries
 
 - **Existing demo untouched:** `site/`, `tests/`, `tools/`, `docs/` and the original V2 prototype are unmodified. Links from the prototype to the existing demo (`../../site/index.html`) open in a new tab when served from the `distrobooth-main` root.
-- **Isolated browser state:** Prototype state persists only under `localStorage["distrobooth.proto.pbbf.v1"]` (with in-memory fallback) and never reads or mutates `marketplace.lab.v2`. Use **Reset** (two-click confirm) in the top bar to restore the initial state.
+- **Isolated browser state:** The prototype uses `localStorage["distrobooth.proto.pbbf.v1"]` for shared demo data and session storage for per-tab Studio and affiliate context, with in-memory fallbacks. It never reads or mutates `marketplace.lab.v2`. Use **Prototype → Reset** (two-click confirm) in the top bar to restore the initial state.
 - **100% fictional & offline:** Every person, order, email, click, and reward is generated deterministically in `js/data.js` from a fixed seed (`0x5eed1216`, anchored to `2026-12-16` UTC). Zero network calls, third-party fonts, external images, payments, emails, or live tracking occur.
 - **Unfound skill file surfaced plainly:** Step 1 of the Studio's **Import bullets** modal explicitly notes that the original marketing bullet-point skill file was not present in this repository rather than inventing its contents.
 

@@ -7,6 +7,10 @@
    production demo's key (marketplace.lab.v2).
    ========================================================================= */
 const EMBED = new URLSearchParams(location.search).has('embed');
+const PVFRAME = new URLSearchParams(location.search).has('pv');   // the phone-sized frame inside draft preview
+// The Studio and draft preview have their own Desktop/Phone switch, so the prototype's phone frame never wraps them.
+const isStudioPath = path => path === 'seller/studio' || path.startsWith('a/studio/');
+const ownsDevice = (path, q) => isStudioPath(path) || /^(go|r)\//.test(path) || (path.startsWith('page/') && q.get('preview') === '1');
 const STORE_KEY = 'distrobooth.proto.pbbf.v1';
 const $ = (sel, root = document) => root.querySelector(sel);
 const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
@@ -49,7 +53,7 @@ try {
   if (saved && saved.v === 1) S = {...fresh(), ...saved, participant: {...fresh().participant, ...saved.participant}, studio: {...fresh().studio, ...saved.studio}};
 } catch { /* temporary in-memory state */ }
 function save() { try { localStorage.setItem(STORE_KEY, JSON.stringify(S)); } catch { /* ignore */ } }
-function resetDemo() { S = fresh(); save(); location.hash = '#/hub'; render(); toast('Prototype demo reset'); }
+function resetDemo() { S = fresh(); clearAffiliateSession(); save(); location.hash = '#/hub'; render(); if (typeof forgetStudioViews === 'function') forgetStudioViews(); toast('Prototype demo reset'); }
 
 // Re-apply simulated session activity into the demo record set so every view agrees.
 const BASE_REC_COUNT = DEMO.REC.length;
@@ -340,28 +344,33 @@ const go = to => { if (location.hash === '#/' + to) render(); else location.hash
 /* ---------------- shells ---------------- */
 const PERSONAS = [
   ['hub', 'Map', 'map'], ['seller/command', 'Seller', 'gauge'], ['p/home', 'Participant', 'user'],
-  ['page/cutroom', 'Buyer journey', 'cart'], ['shop', 'Marketplace', 'store'],
+  ['page/cutroom', 'Buyer journey', 'cart'], ['shop', 'Marketplace', 'store'], ['a/home', 'Affiliate', 'users'],
 ];
 function personaOf(path) {
   if (path.startsWith('seller')) return 'seller/command';
   if (path.startsWith('p/')) return 'p/home';
-  if (path.startsWith('page') || path.startsWith('thanks') || path.startsWith('checkout')) return 'page/cutroom';
+  if (path.startsWith('a/')) return 'a/home';
+  if (path.startsWith('page') || path.startsWith('go/') || path.startsWith('thanks') || path.startsWith('checkout')) return 'page/cutroom';
   if (path.startsWith('shop')) return 'shop';
   return 'hub';
 }
 function protoBar(path) {
   const per = personaOf(path);
   return `<div class="pbar" role="banner">
-    <a class="pb-brand" href="#/hub">${logoMark(22)}<b>DistroBooth</b><span>Opus prototype</span></a>
+    <a class="pb-brand" href="#/hub">${logoMark(22)}<b>${esc(document.title)}</b></a>
     <span class="pb-demo" title="All people, numbers and events are fictional and generated in your browser">${icon('info', 13)} Demo data</span>
     <nav class="pb-nav" aria-label="Prototype personas">${PERSONAS.map(([to, label, ic]) => `<a href="#/${to}" class="${per === to ? 'on' : ''}">${icon(ic, 15)}<span>${label}</span></a>`).join('')}</nav>
     <div class="pb-end">
-      <div class="seg" role="group" aria-label="Device preview">
-        <button type="button" data-act="device" data-v="desktop" aria-pressed="${S.device !== 'mobile'}" title="Desktop layout">${icon('monitor', 15)}</button>
-        <button type="button" data-act="device" data-v="mobile" aria-pressed="${S.device === 'mobile'}" title="Mobile layout (390 × 844)">${icon('phone', 15)}</button>
-      </div>
-      ${toggle('labels', S.labels, 'Labels')}
-      <button type="button" class="pb-reset" data-act="reset" title="Erase prototype state in this browser">${icon('refresh', 14)}<span>Reset</span></button>
+      <details class="pb-menu"><summary title="Controls for this prototype, not part of the product">Prototype ${icon('down', 13)}</summary>
+        <div class="pb-pop">
+          ${ownsDevice(path, CURRENT.q) ? (isStudioPath(path) || CURRENT.q.get('preview') === '1' ? '<p>Use the Desktop / Phone control in Studio or draft preview.</p>' : '') : `<span class="pb-lbl">Show this screen as</span>
+          <div class="seg" role="group" aria-label="Prototype device frame">
+            <button type="button" data-act="device" data-v="desktop" aria-pressed="${S.device !== 'mobile'}">${icon('monitor', 15)} Desktop</button>
+            <button type="button" data-act="device" data-v="mobile" aria-pressed="${S.device === 'mobile'}">${icon('phone', 15)} Phone frame</button>
+          </div>`}
+          ${toggle('labels', S.labels, 'Labels')}
+          <button type="button" class="pb-reset" data-act="reset" title="Erase prototype state in this browser">${icon('refresh', 14)}<span>Reset</span></button>
+        </div></details>
     </div></div>`;
 }
 const SELLER_NAV = [
@@ -418,19 +427,23 @@ function participantShell(body, {back = '', title = ''} = {}) {
 /* ---------------- mount ---------------- */
 let lastPath = '';
 function render() {
+  if (typeof captureStudioView === 'function') captureStudioView();   // while the old screen is still there
   CURRENT = parseHash();
   const {path, q} = CURRENT;
+  if (path !== lastPath && (path.startsWith('a/') || lastPath.startsWith('a/')) && $('#modal')?.open) closeModal();
+  // a Studio or preview link followed inside the prototype's phone frame opens in the full window instead
+  if (EMBED && !PVFRAME && window.parent !== window && ownsDevice(path, q)) { try { window.parent.location.hash = location.hash; } catch { /* file:// */ } }
   let out = null;
   for (const [re, fn] of ROUTES) {
     const m = path.match(re);
     if (m) { out = fn(...m.slice(1).map(v => v == null ? v : decodeURIComponent(v)), q); break; }
   }
   if (!out) out = {title: 'Not found', html: `<div class="center-msg"><h1>Not in this prototype</h1><p>That screen does not exist.</p>${a('hub', 'Open the prototype map', 'btn b-primary')}</div>`};
-  document.title = (out.title || 'Prototype') + ' · DistroBooth Opus prototype';
   document.body.classList.toggle('no-labels', !S.labels);
   document.body.classList.toggle('embed', EMBED);
   const app = $('#app');
-  if (S.device === 'mobile' && !EMBED) {
+  CURRENT.watch = out.watch;
+  if (S.device === 'mobile' && !EMBED && !ownsDevice(path, q)) {
     const src = 'index.html?embed=1' + location.hash;
     const existing = $('#phone-frame');
     if (existing && $('.pbar')) {
@@ -527,7 +540,17 @@ document.addEventListener('submit', e => {
 });
 $('#modal')?.addEventListener('click', e => { if (e.target.id === 'modal') closeModal(); });
 window.addEventListener('hashchange', render);
+// Another tab (or the preview frame) saved. A screen with a `watch` signature redraws only if what it shows changed, and
+// keeps this tab's own selection, panel and device, so unrelated saves never interrupt typing.
 window.addEventListener('storage', e => {
   if (e.key !== STORE_KEY || !e.newValue) return;
-  try { S = {...fresh(), ...JSON.parse(e.newValue)}; syncExtra(); render(); } catch { /* ignore */ }
+  try {
+    const watch = CURRENT.watch, before = watch?.(), mine = {studio: S.studio, lastDeleted: S.lastDeleted, imp: S.imp};
+    S = {...fresh(), ...JSON.parse(e.newValue)};
+    if (watch) Object.assign(S, mine);
+    syncExtra();
+    if (!watch || watch() !== before) render();
+  } catch { /* ignore */ }
 });
+document.addEventListener('click', e => { const m = $('.pb-menu[open]'); if (m && !m.contains(e.target)) m.open = false; });
+document.addEventListener('keydown', e => { const m = e.key === 'Escape' && $('.pb-menu[open]'); if (m) m.open = false; });

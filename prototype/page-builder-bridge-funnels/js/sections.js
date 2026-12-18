@@ -46,16 +46,21 @@ const edAttrs = (x, s, k, label) => x.edit ? ` contenteditable="plaintext-only" 
 const edText = (x, s, k, val, tag, cls, label) => `<${tag}${cls ? ` class="${cls}"` : ''}${edAttrs(x, s, k, label || k)}>${esc(val)}</${tag}>`;
 function edRich(x, s, k, cls, label) {
   const v = s.data[k];
-  if (!x.edit) return `<div class="rt ${cls || ''}">${rtHTML(v, {still: x.thumb})}</div>`;
+  if (!x.edit) return `<div class="rt ${cls || ''}">${rtHTML(v, {still: x.thumb, bridge: x.bridge, preview: x.preview})}</div>`;
   return `<div class="rt ${cls || ''} ${rtPlain(v).trim() ? '' : 'is-empty'}" contenteditable="true" data-rich data-on="st-ed" data-ed="${esc(s.id)}" data-k="${esc(k)}" role="textbox" aria-multiline="true" aria-label="${esc(label || k)}" data-ph="Type here…" spellcheck="true">${rtHTML(v, {edit: true})}</div>`;
 }
 // Buttons store a semantic target (the page's checkout); the renderer resolves it at click time.
-const edBtn = (x, s, k, cls) => x.edit || x.thumb ? `<span class="sp-btn ${cls}"${edAttrs(x, s, k, 'Button text')}>${esc(s.data[k])}</span>` : `<a class="sp-btn ${cls}" href="#checkout" data-act="goto-checkout">${esc(s.data[k])}</a>`;
+function edBtn(x, s, k, cls) {
+  if (x.edit || x.thumb) return `<span class="sp-btn ${cls}"${edAttrs(x, s, k, 'Button text')}>${esc(s.data[k])}</span>`;
+  if (x.bridge && !String(s.data[k] || '').trim()) return '';
+  const target = x.bridge ? bridgeTarget(x.bridge, x.preview) : 'href="#checkout" data-act="goto-checkout"';
+  return `<a class="sp-btn ${cls}" ${target}>${esc(s.data[k])}</a>`;
+}
 
 /* ---------- the registry ---------- */
 const SECTIONS = {
   hero: {
-    label: 'Hero', icon: 'bolt', group: 'Story', desc: 'Headline, promise and the buy button', pageTypes: ['sales'],
+    label: 'Hero', icon: 'bolt', group: 'Story', desc: 'Headline, introduction and a product button', pageTypes: ['sales', 'bridge'],
     fields: [
       {k: 'eyebrow', kind: 'text', label: 'Eyebrow'},
       {k: 'headline', kind: 'para', label: 'Main headline', rows: 2},
@@ -68,18 +73,18 @@ const SECTIONS = {
     render(s, x) {
       const d = s.data, center = d.align === 'center', withArt = d.art === 'product';
       return `<div class="sp-w sp-hero-g${center ? ' sp-hero-c' : ''}${withArt ? '' : ' sp-hero-1'}"><div class="sp-hero-t">${edText(x, s, 'eyebrow', d.eyebrow, 'div', 'sp-eyebrow', 'Eyebrow')}${edText(x, s, 'headline', d.headline, 'h1', '', 'Main headline')}${edRich(x, s, 'sub', 'sp-lead', 'Subheadline')}
-      ${edBtn(x, s, 'cta', 'big')}<small class="sp-trust">${icon('shield', 13)} 30-day guarantee · one-time price · secure checkout</small></div>
+      ${edBtn(x, s, 'cta', 'big')}${x.bridge ? '' : `<small class="sp-trust">${icon('shield', 13)} 30-day guarantee · one-time price · secure checkout</small>`}</div>
       ${withArt ? `<div class="sp-hero-art">${art(x.p, true)}</div>` : ''}</div>`;
     },
   },
   text: {
-    label: 'Text', icon: 'page', group: 'Story', desc: 'A heading and formatted body text', pageTypes: ['sales'],
+    label: 'Text', icon: 'page', group: 'Story', desc: 'A heading and formatted body text', pageTypes: ['sales', 'bridge'],
     fields: [{k: 'heading', kind: 'para', label: 'Heading', rows: 2}, {k: 'body', kind: 'rich', label: 'Body text'}],
     defaults: () => ({heading: '[Write a heading]', body: '[Write a short paragraph]'}),
     render: (s, x) => `<div class="sp-w sp-narrow">${edText(x, s, 'heading', s.data.heading, 'h2', '', 'Heading')}${edRich(x, s, 'body', 'rt-body', 'Body text')}</div>`,
   },
   bullets: {
-    label: 'Bullet points', icon: 'check', group: 'Story', desc: 'Scannable list of what buyers get', pageTypes: ['sales'],
+    label: 'Bullet points', icon: 'check', group: 'Story', desc: 'Scannable list of what buyers get', pageTypes: ['sales', 'bridge'],
     fields: [{k: 'heading', kind: 'text', label: 'Heading'}, {k: 'items', kind: 'list', label: 'Bullets', item: 'Bullet', add: () => '[Write a bullet point]', max: 20}, {kind: 'import'}],
     defaults: () => ({heading: 'What you get', items: ['[Write what the buyer gets]', '[Write another thing they get]']}),
     render(s, x) {
@@ -91,24 +96,24 @@ const SECTIONS = {
     },
   },
   benefits: {
-    label: 'Benefits', icon: 'star', group: 'Story', desc: 'Three short reasons, side by side', pageTypes: ['sales'],
+    label: 'Benefits', icon: 'star', group: 'Story', desc: 'Three short reasons, side by side', pageTypes: ['sales', 'bridge'],
     fields: [{k: 'heading', kind: 'text', label: 'Heading'}, {k: 'items', kind: 'list', label: 'Benefits', item: 'Benefit', sub: [{k: 't', kind: 'text', label: 'Title'}, {k: 'b', kind: 'para', label: 'Description', rows: 2}], add: () => benefitNote(), max: 6}],
     defaults: () => ({heading: 'Why it works', items: [benefitNote(), benefitNote(), benefitNote()]}),
     render: (s, x) => `<div class="sp-w">${edText(x, s, 'heading', s.data.heading, 'h2', 'c', 'Heading')}<div class="sp-ben sp-n-${Math.min(3, (s.data.items || []).length)}">${(s.data.items || []).map((b, i) => `<div><span class="sp-num">${String(i + 1).padStart(2, '0')}</span>${edText(x, s, `items.${i}.t`, b.t, 'b', '', 'Benefit title')}${edText(x, s, `items.${i}.b`, b.b, 'p', '', 'Benefit description')}</div>`).join('')}</div></div>`,
   },
   image: {
-    label: 'Image', icon: 'eye', group: 'Media', desc: 'Product art or a brand panel with a caption', pageTypes: ['sales'],
+    label: 'Image', icon: 'eye', group: 'Media', desc: 'Product art or a brand panel with a caption', pageTypes: ['sales', 'bridge'],
     fields: [{k: 'style', kind: 'select', label: 'Picture', options: [['product', 'Product art'], ['gradient', 'Brand gradient']]}, {k: 'caption', kind: 'text', label: 'Caption'}, {k: 'alt', kind: 'text', label: 'Alt text (for screen readers)'}, {kind: 'upload'}],
     defaults: p => ({caption: p.name, alt: p.name + ' product art', style: 'product'}),
     render: (s, x) => `<div class="sp-w"><figure class="sp-fig" role="group" aria-label="${esc(s.data.alt || s.data.caption)}">${s.data.style === 'product' ? art(x.p, true) : '<div class="sp-grad"></div>'}${edText(x, s, 'caption', s.data.caption, 'figcaption', '', 'Caption')}</figure></div>`,
   },
   video: {
-    label: 'Video', icon: 'play', group: 'Media', desc: 'A video placeholder (nothing is embedded)', pageTypes: ['sales'],
+    label: 'Video', icon: 'play', group: 'Media', desc: 'A video placeholder (nothing is embedded)', pageTypes: ['sales', 'bridge'],
     fields: [{k: 'url', kind: 'text', label: 'Video link', placeholder: 'YouTube, Vimeo or Loom URL'}, {k: 'caption', kind: 'text', label: 'Caption'}, {k: 'length', kind: 'text', label: 'Length'}, {kind: 'note', text: 'Prototype shows a placeholder. Nothing is embedded or fetched.'}],
     defaults: p => ({url: '', caption: `See ${p.name} in action`, length: '1:30'}),
     render(s, x) {
       const tag = x.edit || x.thumb ? 'div' : 'button';
-      return `<div class="sp-w"><${tag} ${tag === 'button' ? 'type="button" data-act="sp-video" aria-label="Play video (placeholder)"' : ''} class="sp-vid"><span class="sp-play">${icon('play', 26)}</span><span class="sp-vcap">${edText(x, s, 'caption', s.data.caption, 'b', '', 'Video caption')}<small>${esc(s.data.length)} · demo placeholder, no media loaded</small></span></${tag}></div>`;
+      return `<div class="sp-w"><${tag} ${tag === 'button' ? 'type="button" data-act="sp-video" aria-label="Play video (placeholder)"' : ''} class="sp-vid"><span class="sp-play">${icon('play', 26)}</span><span class="sp-vcap">${edText(x, s, 'caption', s.data.caption, 'b', '', 'Video caption')}<small>${s.data.length ? esc(s.data.length) + ' · ' : ''}demo placeholder, no media loaded</small></span></${tag}></div>`;
     },
   },
   testimonials: {
@@ -133,13 +138,13 @@ const SECTIONS = {
     render: (s, x) => `<div class="sp-w sp-narrow"><div class="sp-guar"><div class="sp-seal"><b>${esc(s.data.days)}</b><small>day</small></div><div class="grow">${edText(x, s, 'heading', s.data.heading, 'h3', '', 'Heading')}${edRich(x, s, 'body', '', 'Promise')}</div></div></div>`,
   },
   cta: {
-    label: 'Call to action', icon: 'right', group: 'Sell', desc: 'A focused nudge with a buy button', pageTypes: ['sales'],
+    label: 'Call to action', icon: 'right', group: 'Sell', desc: 'Supporting copy and a product button', pageTypes: ['sales', 'bridge'],
     fields: [{k: 'heading', kind: 'text', label: 'Heading'}, {k: 'sub', kind: 'rich', label: 'Supporting text'}, {k: 'button', kind: 'text', label: 'Button text', hint: 'The button always goes to the checkout on this page.'}],
     defaults: p => ({heading: 'Ready when you are', sub: `$${p.price} once, and 30 days to change your mind.`, button: 'Get ' + p.name}),
     render: (s, x) => `<div class="sp-w sp-narrow c">${edText(x, s, 'heading', s.data.heading, 'h2', '', 'Heading')}${edRich(x, s, 'sub', 'sp-lead', 'Supporting text')}${edBtn(x, s, 'button', 'big')}</div>`,
   },
   faq: {
-    label: 'FAQ', icon: 'info', group: 'Trust', desc: 'Answers to common questions', pageTypes: ['sales'],
+    label: 'FAQ', icon: 'info', group: 'Trust', desc: 'Answers to common questions', pageTypes: ['sales', 'bridge'],
     fields: [{k: 'heading', kind: 'text', label: 'Heading'}, {k: 'items', kind: 'list', label: 'Questions', item: 'Question', sub: [{k: 'q', kind: 'text', label: 'Question'}, {k: 'a', kind: 'para', label: 'Answer', rows: 3}], add: () => faqNote(), max: 12}],
     defaults: () => ({heading: 'Questions', items: [faqNote(), faqNote()]}),
     render(s, x) {
@@ -149,6 +154,12 @@ const SECTIONS = {
         ? `<div class="sp-qa is-open">${edText(x, s, `items.${i}.q`, q.q, 'div', 'sp-qa-q', 'Question')}${edText(x, s, `items.${i}.a`, q.a, 'p', '', 'Answer')}</div>`
         : `<details class="sp-qa"><summary>${esc(q.q)}</summary><p>${esc(q.a)}</p></details>`).join('')}</div>`;
     },
+  },
+  bonus: {
+    label: 'Affiliate bonus', icon: 'gift', group: 'Trust', desc: 'Affiliate-provided bonus description', pageTypes: ['bridge'],
+    fields: [{k: 'heading', kind: 'text', label: 'Bonus title'}, {k: 'body', kind: 'rich', label: 'Bonus description'}],
+    defaults: () => ({heading: '[Write the name of your bonus]', body: '[Write what you provide and who qualifies]'}),
+    render: (s, x) => `<div class="sp-w sp-narrow"><div class="af-bonus"><p class="eyebrow">Bonus from ${esc(findAffiliate(x.bridge.owner.id).name)}</p>${edText(x, s, 'heading', s.data.heading, 'h2', '', 'Bonus title')}${edRich(x, s, 'body', 'rt-body', 'Bonus description')}<p class="fine">Affiliate-provided. This demo does not deliver bonuses.</p></div></div>`,
   },
 };
 const SECTION_GROUPS = ['Story', 'Media', 'Trust', 'Sell'];
@@ -161,18 +172,18 @@ const richFields = type => (SECTIONS[type]?.fields || []).filter(f => f.kind ===
 
 /* =========================== RENDERER =========================== */
 function sectionTone(st, pageDark) { const bg = SEC_BG[st.bg]; return bg && bg[2] ? bg[2] === 'dark' : pageDark; }
-function renderPage(doc, {edit = false, device = 'd', thumb = false} = {}) {
-  const th = doc.theme, L = layoutOf(doc), f = FONTS[th.font] || FONTS.sans, p = product(doc.product);
+function renderPage(doc, {edit = false, device = 'd', thumb = false, bridge = null, preview = false} = {}) {
+  const th = doc.theme, L = layoutOf(doc), f = FONTS[th.font] || FONTS.sans, p = product(bridge ? bridge.productId : doc.product);
   const dark = isDark(th.bg);
   const st = doc.mobile.checkoutAfter;
   const moved = st && st !== 'same' && doc.sections.some(s => s.id === st);
-  const ck = doc.sections.find(s => s.type === 'checkout');
+  const ck = !bridge && doc.sections.find(s => s.type === 'checkout');
   const out = [];
   doc.sections.forEach((s, i) => {
-    if (!SECTIONS[s.type]) return;
+    if (!SECTIONS[s.type]?.pageTypes.includes(bridge ? 'bridge' : 'sales')) return;
     let cls = (s.show.d ? '' : ' hide-d') + (s.show.m ? '' : ' hide-m');
     if (s.type === 'checkout' && moved) cls += ' hide-m';
-    out.push(wrapSec(s, cls, {p, doc, edit, device, thumb, pageDark: dark, ckId: 'checkout', index: i}));
+    out.push(wrapSec(s, cls, {p, doc, edit, device, thumb, bridge, preview, pageDark: dark, ckId: 'checkout', index: i}));
     if (moved && s.id === st && ck) out.push(wrapSec(ck, ' only-m' + (ck.show.m ? '' : ' hide-m'), {p, doc, edit, device, thumb, pageDark: dark, ckId: 'checkout-m', index: i, clone: true}));
   });
   const cls = ['sp', dark && 'sp-dark', 'sp-r-' + th.radius, doc.mobile.compactHero && 'sp-compact', 'sp-wid-' + L.width, 'sp-spc-' + L.spacing,
@@ -180,14 +191,14 @@ function renderPage(doc, {edit = false, device = 'd', thumb = false} = {}) {
   const bd = LAYOUT.backdrop[L.backdrop] || LAYOUT.backdrop.sand;
   const style = `--brand:${th.brand};--bg:${th.bg};--hf:${f[1]};--bf:${f[2]};--sp-max:${(LAYOUT.width[L.width] || LAYOUT.width.standard)[1]}px;--sp-gap:${(LAYOUT.spacing[L.spacing] || LAYOUT.spacing.normal)[1]}px;--backdrop:${bd[1]}`;
   return `<div class="${cls}" style="${esc(style)}">
-    <div class="sp-sheet">${out.join('')}
-    ${thumb ? '' : `<footer class="sp-foot"><span>© 2026 ${esc(p.maker)} · Demo page${doc.sections.some(s => s.type === 'testimonials') ? ' with fictional testimonials' : ''}</span><span>${logoMark(14)} Checkout by DistroBooth</span></footer>`}</div>
+    <div class="sp-sheet">${bridge ? `<aside class="af-disclosure" aria-label="Affiliate disclosure"><div class="sp-w"><strong>Affiliate disclosure</strong> ${esc(findAffiliate(bridge.owner.id).name)} may earn a commission if you buy through the links on this page.</div></aside>` : ''}${out.join('')}
+    ${thumb ? '' : `<footer class="sp-foot"><span>${bridge ? 'Affiliate page by ' + esc(findAffiliate(bridge.owner.id).name) : '© 2026 ' + esc(p.maker)} · Demo page${!bridge && doc.sections.some(s => s.type === 'testimonials') ? ' with fictional testimonials' : ''}</span><span>${logoMark(14)} ${bridge ? 'Hosted by DistroBooth' : 'Checkout by DistroBooth'}</span></footer>`}</div>
     ${doc.mobile.stickyBar && ck && !thumb ? `<div class="sp-buybar"><div><b>${esc(p.name)}</b><small data-bar-price="${p.id}" data-suffix=" · 30-day guarantee">${priceLine(p)} · 30-day guarantee</small></div><a class="sp-btn" href="#checkout" data-act="goto-checkout">Buy now</a></div>` : ''}
   </div>`;
 }
 function wrapSec(s, cls, c) {
   const reg = SECTIONS[s.type], sty = styleOf(s), tone = sectionTone(sty, c.pageDark);
-  const x = {p: c.p, doc: c.doc, edit: c.edit && !c.clone, device: c.device, thumb: c.thumb, dark: tone, ckId: c.ckId};
+  const x = {p: c.p, doc: c.doc, edit: c.edit && !c.clone, device: c.device, thumb: c.thumb, bridge: c.bridge, preview: c.preview, dark: tone, ckId: c.ckId};
   let inner = reg.render(s, x);
   if (sty.box === 'card' || sty.border) inner = `<div class="sp-box${sty.box === 'card' ? ' sp-box-card' : ''}${sty.border ? ' sp-box-line' : ''}">${inner}</div>`;
   cls += sty.bg ? ` sp-bg-${sty.bg}` : '';

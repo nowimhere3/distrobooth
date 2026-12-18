@@ -132,8 +132,10 @@ function rtRunHTML(r, ctx) {
   if (r.b) h = `<strong>${h}</strong>`;
   const href = r.link && safeHref(r.link);
   if (href) {
-    if (href === '@checkout') h = ctx.edit || ctx.still ? `<a href="#checkout" class="rt-ck" title="Goes to the checkout on this page">${h}</a>` : `<a href="#checkout" class="rt-ck" data-act="goto-checkout">${h}</a>`;
-    else h = ctx.edit ? `<a href="${esc(href)}" title="${esc(href)}">${h}</a>` : `<a href="${esc(href)}" target="_blank" rel="noopener noreferrer nofollow">${h}</a>`;
+    if (href === '@checkout') {
+      const target = ctx.bridge ? bridgeTarget(ctx.bridge, ctx.preview) : 'href="#checkout" data-act="goto-checkout"';
+      h = ctx.edit || ctx.still ? `<a href="#checkout" class="rt-ck" title="Product link">${h}</a>` : `<a class="rt-ck" ${target}>${h}</a>`;
+    } else h = ctx.edit ? `<a href="${esc(href)}" title="${esc(href)}">${h}</a>` : `<a href="${esc(href)}" target="_blank" rel="noopener noreferrer nofollow${ctx.bridge ? ' ugc' : ''}">${h}</a>`;
   }
   return h;
 }
@@ -455,7 +457,7 @@ function rteLink(href, saved) {
     if (L) { s = L.s; e = L.e; }
     if (x.collapsed && !L) {   // nothing selected: insert the link text itself
       if (!v) return false;
-      insertRunAt(doc, s, {text: v === '@checkout' ? 'Go to checkout' : v.replace(/^mailto:/, ''), link: v});
+      insertRunAt(doc, s, {text: v === '@checkout' ? (bridgePage(curPage()) ? 'Visit the product page' : 'Go to checkout') : v.replace(/^mailto:/, ''), link: v});
       return;
     }
     runsIn(doc, s, e).forEach(r => { if (v) r.link = v; else delete r.link; });
@@ -553,9 +555,10 @@ Object.assign(ACT, {
     if (!RTE.cur) return;
     const s = rteSaveSel(), L = s.state.collapsed ? linkAt(s.state.doc, s.state.s) : runsIn(clone(s.state.doc), s.state.s, s.state.e).find(r => r.link);
     const cur = L ? (L.href || L.link) : '';
+    const bridge = bridgePage(curPage());
     rtePop(el, `<form class="pop-link" data-on="fb-link-form"><label class="fld"><span>Link to</span><input name="href" value="${esc(cur === '@checkout' ? '' : cur)}" placeholder="https://… or mailto:…" autocomplete="off" spellcheck="false"></label>
-      <div class="row-a"><button type="submit" class="btn b-primary b-sm">Apply</button>${popItem('fb-link-ck', '', icon('cart', 14) + ' Checkout on this page', '', 'btn b-ghost b-sm')}${cur ? popItem('fb-link-rm', '', 'Remove link', '', 'btn b-ghost b-sm') : ''}</div>
-      <p class="fine pop-err" hidden></p><p class="fine">Only secure https:// links and email links are allowed. Buttons and the checkout link always reach the checkout that is visible on each screen size.</p></form>`, 'pop-linkbox');
+      <div class="row-a"><button type="submit" class="btn b-primary b-sm">Apply</button>${popItem('fb-link-ck', '', icon('cart', 14) + (bridge ? ' Vendor product page' : ' Checkout on this page'), '', 'btn b-ghost b-sm')}${cur ? popItem('fb-link-rm', '', 'Remove link', '', 'btn b-ghost b-sm') : ''}</div>
+      <p class="fine pop-err" hidden></p><p class="fine">Only secure https:// links and email links are allowed. ${bridge ? 'Use Vendor product page for a tracked link to the approved destination.' : 'Buttons and the checkout link always reach the checkout that is visible on each screen size.'}</p></form>`, 'pop-linkbox');
     setTimeout(() => $('#st-pop input[name=href]')?.focus(), 0);
   },
   'fb-link-ck': () => { const s = RTE.saved; closePop(); RTE.saved = null; rteLink('@checkout', s); },

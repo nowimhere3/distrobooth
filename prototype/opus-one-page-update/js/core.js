@@ -350,7 +350,7 @@ function personaOf(path) {
 function protoBar(path) {
   const per = personaOf(path);
   return `<div class="pbar" role="banner">
-    <a class="pb-brand" href="#/hub">${logoMark(22)}<b>DistroBooth</b><span>Opus prototype</span></a>
+    <a class="pb-brand" href="#/hub">${logoMark(22)}<b>${esc(document.title)}</b></a>
     <span class="pb-demo" title="All people, numbers and events are fictional and generated in your browser">${icon('info', 13)} Demo data</span>
     <nav class="pb-nav" aria-label="Prototype personas">${PERSONAS.map(([to, label, ic]) => `<a href="#/${to}" class="${per === to ? 'on' : ''}">${icon(ic, 15)}<span>${label}</span></a>`).join('')}</nav>
     <div class="pb-end">
@@ -423,7 +423,6 @@ function render() {
     if (m) { out = fn(...m.slice(1).map(v => v == null ? v : decodeURIComponent(v)), q); break; }
   }
   if (!out) out = {title: 'Not found', html: `<div class="center-msg"><h1>Not in this prototype</h1><p>That screen does not exist.</p>${a('hub', 'Open the prototype map', 'btn b-primary')}</div>`};
-  document.title = (out.title || 'Prototype') + ' · DistroBooth Opus prototype';
   document.body.classList.toggle('no-labels', !S.labels);
   document.body.classList.toggle('embed', EMBED);
   const app = $('#app');

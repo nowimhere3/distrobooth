@@ -42,7 +42,7 @@ async function launch() {
   const ready = async () => { for (let i = 0; i < 80; i++) { try { if (await ev(`document.readyState==='complete' && typeof render==='function' && !!document.querySelector('#view')`)) return; } catch { /* navigating */ } await sleep(50); } };
   const reload = async () => { await ev('window.__old=1;location.reload()'); for (let i = 0; i < 80; i++) { try { if (!(await ev('window.__old'))) break; } catch { /* navigating */ } await sleep(40); } await ready(); };
   const open = async hash => { await ev(`location.hash==='#/${hash}' ? render() : (location.hash='#/${hash}')`); await sleep(150); };
-  const fresh = async () => { await ev('localStorage.clear()'); await reload(); };
+  const fresh = async () => { await ev('localStorage.clear(); sessionStorage.clear()'); await reload(); };
   await send('Page.navigate', {url: origin + '/index.html#/hub'}); await ready();
 
   /* real input */

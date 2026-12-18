@@ -76,7 +76,7 @@ Object.assign(ACT, {
   'shop-cat': el => { S.shop.cat = el.dataset.v; save(); render(); },
   'shop-mode': el => { S.shop.mode = el.dataset.v; save(); render(); },
   'shop-vote': el => { S.votes = S.votes || {}; S.votes[el.dataset.v] = !S.votes[el.dataset.v]; save(); render(); },
-  'shop-aff': el => toast('Affiliate link for ' + product(el.dataset.v).name + ' would be created in the existing affiliate program (prototype)'),
+  'shop-aff': el => { if (product(el.dataset.v)) go('a/promote/' + el.dataset.v); },
 });
 
 /* =========================== LISTING =========================== */

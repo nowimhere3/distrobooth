@@ -32,7 +32,7 @@ const paths={
   user:'M16 7a4 4 0 1 0-8 0 4 4 0 0 0 8 0M4 21q0-7 8-7t8 7',
 };
 const icon=(name,size=19,filled=false)=>`<svg width="${size}" height="${size}" viewBox="0 0 24 24" aria-hidden="true" fill="${filled?'currentColor':'none'}" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="${paths[name]}"/></svg>`;
-const logo=()=>`<a class="logo" href="#/market"><svg viewBox="0 0 34 34" width="34" height="34" aria-hidden="true"><rect width="34" height="34" rx="10" fill="var(--accent)"/><path d="M7 24L16 8h6l-9 16Zm9 0 5-9 6 9Z" fill="#fff"/></svg>${esc(BRAND.name)}</a>`;
+const logo=()=>`<a class="logo" href="#/market"><svg viewBox="0 0 34 34" width="34" height="34" aria-hidden="true"><rect width="34" height="34" rx="10" fill="var(--accent)"/><path d="M7 24L16 8h6l-9 16Zm9 0 5-9 6 9Z" fill="#fff"/></svg>${esc(document.title)}</a>`;
 const marks=[
   '<path d="M8 11h9l-6 18H3zm15 0h9l-6 18h-9z" transform="translate(2 0)" fill="white" stroke="none"/>',
   '<path d="M5 17v6m6-11v16m6-22v28m6-22v16m6-18v20m6-15v10"/>',
@@ -65,7 +65,6 @@ function renderChrome(){
     ${link('cart',icon('cart')+' Cart <b>'+state.cart.length+'</b>','cartBtn')}</div></div>`;
   $('footer').innerHTML=`<div class="wrap foot"><span>© ${esc(BRAND.name)} · ${esc(BRAND.headline)}</span><span>Demo only · Fictional listings and votes · USD · No charges</span></div>`;
   document.documentElement.style.setProperty('--accent',BRAND.accent);
-  document.title=`${({market:'Discover',partners:'Affiliates',seller:'Seller lab',orders:'Orders',cart:'Cart',checkout:'Checkout',reward:'Earn an upgrade',offer:'Optional upgrade',receipt:'Receipt'})[view]||product(current)?.name||'Preview'} · ${BRAND.name}`;
 }
 function cover(){
   return `<div class="cover" aria-hidden="true"><div class="editor"><div class="edBar"><i></i><i></i><i></i><span>Cutroom / Sunset reel</span><b>Export</b></div>
