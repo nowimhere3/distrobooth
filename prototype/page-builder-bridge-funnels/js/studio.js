@@ -287,10 +287,10 @@ function sectionsPanel(pg) {
 function elementOutline(s, pg) {
   const nodes = sectionElements(s, pg.type);
   if (!nodes.length) return '';
-  const selected = selectedElement()?.id;
+  const selected = selectedElement()?.id, a = rowLayout(s, pg.type);
   return `<ol class="st-elements" aria-label="Elements in ${esc(SECTIONS[s.type].label)}"${s.id === S.studio.sel ? '' : ' hidden'}>${nodes.map(node =>
     `<li data-outline-element="${esc(node.id)}" draggable="true">
-      <button type="button" data-act="st-outline-element" data-v="${esc(s.id + ':' + node.id)}" aria-current="${s.id === S.studio.sel && node.id === selected}">${icon('grip', 12)}${esc(elementLabel(s, node))}</button>
+      <button type="button" data-act="st-outline-element" data-v="${esc(s.id + ':' + node.id)}" aria-current="${s.id === S.studio.sel && node.id === selected}">${icon('grip', 12)}${esc(elementLabel(s, node))}${a ? `<small>${elementColumnLabel(s, a, node.id)}</small>` : ''}</button>
     </li>`).join('')}</ol>`;
 }
 function designPanel(pg) {
@@ -350,12 +350,13 @@ function rightPanel() {
   if (!s) return `<div class="ins-empty">${icon('layers', 22)}<b>Nothing selected</b><p class="muted sm">Click a section on the page, or pick one from the outline.</p></div>`;
   const node = selectedElement();
   if (node) return elementPanel(s, node);
-  const reg = SECTIONS[s.type], tab = S.studio.itab === 'style' ? 'style' : 'content';
+  const reg = SECTIONS[s.type], layout = supportsRows(s, curPage().type);
+  const tab = S.studio.itab === 'style' ? 'style' : layout && S.studio.itab === 'layout' ? 'layout' : 'content';
   return `<div class="ins-h">${icon(reg.icon, 16)}<span class="grow"><b>${reg.label}</b><small>${esc(reg.desc)}</small></span>${btn('st-dup', icon('copy', 14), 'iconbtn', s.id, `title="Duplicate section" aria-label="Duplicate ${reg.label}"`)}${btn('st-del', icon('trash', 14), 'iconbtn', s.id, `title="Delete section" aria-label="Delete ${reg.label}"`)}</div>
     <div class="ins-vis"><span class="muted sm">Show on</span>${toggle('st-vis', s.show.d, 'Desktop', s.id + ':d')}${toggle('st-vis', s.show.m, 'Mobile', s.id + ':m')}</div>
-    <div class="tabs sm ins-tabs" role="tablist">${[['content', 'Content'], ['style', 'Style']].map(([k, l]) => `<button type="button" role="tab" data-act="st-itab" data-v="${k}" aria-selected="${tab === k}">${l}</button>`).join('')}</div>
-    <div class="ins-body">${tab === 'style' ? styleFields(s) : (canAddElement(s) ? elementMenuButton('st-element-add-menu', 'Add element', 'end') : '') + inspectorFields(s, reg).map(f => insField(s, f)).join('')}
-      ${hasExplicitElements(s, curPage().type) ? restoreLayoutButton() : ''}</div>`;
+    <div class="tabs sm ins-tabs" role="tablist">${[['content', 'Content'], ['style', 'Style'], ...(layout ? [['layout', 'Layout']] : [])].map(([k, l]) => `<button type="button" role="tab" data-act="st-itab" data-v="${k}" aria-selected="${tab === k}">${l}</button>`).join('')}</div>
+    <div class="ins-body">${tab === 'layout' ? layoutInspector(s) : tab === 'style' ? styleFields(s) : (canAddElement(s) ? elementMenuButton('st-element-add-menu', 'Add element', 'end') : '') + inspectorFields(s, reg).map(f => insField(s, f)).join('')}
+      ${tab !== 'layout' && hasExplicitElements(s, curPage().type) ? restoreLayoutButton() : ''}</div>`;
 }
 function restoreLayoutButton() {
   return btn('st-restore-layout', 'Restore original layout', 'b-ghost b-sm', '', 'title="Restore the order of remaining elements. Removed elements stay removed."');
@@ -363,7 +364,7 @@ function restoreLayoutButton() {
 const canAddElement = s => validElements(s, curPage().type) && allowedElementTypes(s, curPage().type).length > 0;
 const elementMenuButton = (act, label, value = '') => btn(act, label, 'b-ghost b-sm', value, 'aria-haspopup="menu"');
 function elementPanel(s, node) {
-  const pg = curPage(), nodes = sectionElements(s, pg.type), label = elementLabel(s, node);
+  const pg = curPage(), nodes = elementSiblings(s, pg.type, node.id), label = elementLabel(s, node);
   const index = nodes.findIndex(n => n.id === node.id);
   const fields = (node.extra ? extraInspectorFields(s, node) : inspectorFields(s, SECTIONS[s.type], node).map(f => insField(s, f)).join('')) +
     (node.t === 'headline' ? graphicFields(s, node) : node.t === 'button' ? buttonFields(s, node) : '');
@@ -383,6 +384,7 @@ function elementPanel(s, node) {
       </div>
       ${node.t === 'bullets' ? btn('st-list-all', icon('check', 14) + ' Format all bullets', 'b-soft b-sm', s.id + ':' + node.id) : ''}
       ${fields}
+      ${rowLayout(s, pg.type) ? layoutElementInspector(s, node) : ''}
       ${hasExplicitElements(s, pg.type) ? restoreLayoutButton() : ''}
     </div>`;
 }
@@ -814,6 +816,7 @@ function colorTarget(kind, pg, sid) {
     };
   }
   const section = () => doc().sections.find(s => s.id === sid), s = section();
+  if (kind.startsWith('arrangement:')) return layoutColorTarget(kind, pg, section, withText);
   if (kind.startsWith('look-')) {
     const key = kind.slice(5), id = selectedElement()?.id, node = () => elementById(section(), pg.type, id);
     if (!s || !Object.hasOwn(LOOK_COLORS, key) || node()?.t !== 'button' || !materializeElements(s, pg.type)) return null;
@@ -1206,7 +1209,7 @@ Object.assign(ACT, {
     const pg = curPage();
     if (!canEditPage(studioActor(), pg)) return;
     const doc = pg.draft, i = doc.sections.findIndex(x => x.id === el.dataset.v), src = doc.sections[i];
-    if (!src || !validElements(src, pg.type)) return;
+    if (!src || !validElements(src, pg.type) || !validRows(src, pg.type)) return;
     if (SECTIONS[src.type].max && doc.sections.filter(x => x.type === src.type).length >= SECTIONS[src.type].max) { toast('A page has one checkout. Use the mobile setting to place it differently on phones.'); return; }
     const c = clone(src); c.id = nid(); refreshCopiedElementIds(c); doc.sections.splice(i + 1, 0, c); S.studio.sel = c.id; saveStudio(); studioRefresh(); scrollToSel(); toast(SECTIONS[src.type].label + ' duplicated');
   },
@@ -1374,7 +1377,10 @@ document.addEventListener('drop', e => {
     if (!s) return;
     const nodes = sectionElements(s, pg.type), from = nodes.findIndex(n => n.id === source.id), to = nodes.findIndex(n => n.id === row.dataset.outlineElement);
     const node = nodes[from];
-    if (reorderSectionElement(s, pg.type, from, to)) finishElementEdit(pg, s, node);
+    if (reorderSectionElement(s, pg.type, from, to)) {
+      if (s.arrangement) s.arrangement.places[node.id] = columnIdFor(s.arrangement, row.dataset.outlineElement);
+      finishElementEdit(pg, s, node);
+    }
     return;
   }
   const li = e.target.closest?.('.st-li'); if (!li || !dragId) return; e.preventDefault();

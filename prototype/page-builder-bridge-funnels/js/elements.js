@@ -129,10 +129,10 @@ const elementLabel = (s, node) => isLinkButton(s, node) ? 'Link button' : (!node
 const elementVisible = (node, device) => node?.show?.[device] !== false;
 function renderedField(section, pageType, key, device) {
   if (!hasExplicitElements(section, pageType)) return true;
-  return section.els.some(node => (node.extra ? key.startsWith(extraField(node.id) + '.') : slotFor(section, node.id)?.keys.includes(key)) && elementVisible(node, device));
+  return section.els.some(node => (node.extra ? key.startsWith(extraField(node.id) + '.') : slotFor(section, node.id)?.keys.includes(key)) && layoutElementVisible(section, pageType, node, device));
 }
 function materializeElements(section, pageType) {
-  if (!presetSlots(section.type) || !validElements(section, pageType)) return null;
+  if (!presetSlots(section.type) || !validElements(section, pageType) || !validRows(section, pageType)) return null;
   if (hasExplicitElements(section, pageType)) return section.els;
   const price = parsedHeroPrice(section, pageType);
   section.els = implicitElements(section, pageType);
@@ -148,6 +148,7 @@ function removeSectionElement(section, pageType, id) {
   const node = elementById(section, pageType, id);
   if (!node || !materializeElements(section, pageType)) return false;
   section.els = section.els.filter(node => node.id !== id);
+  forgetLayoutElement(section, id);
   deleteElementContent(section, node);
   return true;
 }
@@ -162,8 +163,15 @@ function deleteElementContent(section, node) {
   if (node.id === 'price') delete section.data.priceSeparator;
 }
 function moveSectionElement(section, pageType, id, dir) {
-  const nodes = sectionElements(section, pageType), from = nodes.findIndex(node => node.id === id), to = from + dir;
+  const nodes = sectionElements(section, pageType), siblings = elementSiblings(section, pageType, id);
+  const from = nodes.findIndex(node => node.id === id);
+  const next = siblings[siblings.findIndex(node => node.id === id) + dir];
+  const to = nodes.findIndex(node => node.id === next?.id);
   return [-1, 1].includes(dir) && reorderSectionElement(section, pageType, from, to);
+}
+function elementSiblings(s, pageType, id) {
+  const nodes = sectionElements(s, pageType), a = rowLayout(s, pageType);
+  return a ? nodes.filter(node => columnIdFor(a, node.id) === columnIdFor(a, id)) : nodes;
 }
 function reorderSectionElement(section, pageType, from, to) {
   const nodes = sectionElements(section, pageType);
@@ -220,11 +228,15 @@ function insertExtraElement(s, pageType, type, value, anchor, before, source = n
   let id;
   do { id = newElementId(); } while (elementById(s, pageType, id));
   const node = {id, t: type, extra: true, ...(source?.show ? {show: clone(source.show)} : {})};
-  return storeExtraElement(s, node, value, at + (anchor != null && !before ? 1 : 0));
+  const inserted = storeExtraElement(s, node, value, at + (anchor != null && !before ? 1 : 0));
+  if (s.arrangement && anchor != null) s.arrangement.places[id] = columnIdFor(s.arrangement, anchor);
+  return inserted;
 }
 function duplicateSectionElement(s, pageType, id) {
   const node = elementById(s, pageType, id);
-  return node && insertExtraElement(s, pageType, elementKind(s, node), savedElementContent(s, node), id, false, node);
+  const copy = node && insertExtraElement(s, pageType, elementKind(s, node), savedElementContent(s, node), id, false, node);
+  if (copy) copyElementLayout(s, id, copy.id);
+  return copy;
 }
 function refreshCopiedElementIds(section) {
   for (const node of section.els || []) {
@@ -233,23 +245,31 @@ function refreshCopiedElementIds(section) {
     const next = newElementId();
     data[next] = data[node.id];
     delete data[node.id];
+    copyElementLayout(section, node.id, next);
+    forgetLayoutElement(section, node.id);
     node.id = next;
   }
 }
 function elementMoveAllowed(source, target, pageType, node) {
   return source !== target && validElements(source, pageType) && validElements(target, pageType) &&
+    validRows(source, pageType) && validRows(target, pageType) &&
     allowedElementTypes(target, pageType).includes(elementKind(source, node)) && !elementById(target, pageType, node.id) &&
-    ['d', 'm'].every(device => !source.show[device] || !elementVisible(node, device) || target.show[device]);
+    ['d', 'm'].every(device => !source.show[device] || !layoutElementVisible(source, pageType, node, device) ||
+      (target.show[device] && layoutElementVisible(target, pageType, node, device)));
 }
 function transferSectionElement(source, target, pageType, id) {
   const node = elementById(source, pageType, id);
   if (!node || !elementMoveAllowed(source, target, pageType, node)) return null;
   const data = savedElementContent(source, node);
-  const show = {d: source.show.d && elementVisible(node, 'd'), m: source.show.m && elementVisible(node, 'm')};
+  const appearance = source.arrangement?.items?.[id];
+  const show = {d: source.show.d && layoutElementVisible(source, pageType, node, 'd'), m: source.show.m && layoutElementVisible(source, pageType, node, 'm')};
   const moved = {id, t: elementKind(source, node), extra: true, ...(!show.d || !show.m || node.show ? {show} : {})};
   if (!validExtraContent(moved.t, data)) return null;
-  materializeElements(target, pageType);
+  if (appearance && !target.arrangement) {
+    if (!addLayoutRow(target, pageType, 'full')) return null;
+  } else if (!materializeElements(target, pageType)) return null;
   removeSectionElement(source, pageType, id);
+  if (appearance && target.arrangement) (target.arrangement.items ||= {})[id] = appearance;
   return storeExtraElement(target, moved, data, target.els.length);
 }
 function replacementFor(s, node, type, p) {
@@ -301,7 +321,8 @@ function elementMarkup(s, x, parts) {
 const renderedElements = (s, x, markup) => sectionElements(s, x.pageType).map(node => markup(node.id)).join('');
 
 function authoredDestination(s, pageType, device) {
-  const visible = sectionElements(s, pageType).filter(node => node.extra && elementVisible(node, device));
+  if (!validElements(s, pageType) || !validRows(s, pageType)) return '';
+  const visible = sectionElements(s, pageType).filter(node => node.extra && layoutElementVisible(s, pageType, node, device));
   if (visible.some(node => node.t === 'button' && !isLinkButton(s, node) && rtPlain(extraContent(s, node.id).text).trim())) return 'button';
   const button = s.type === 'hero' ? 'cta' : s.type === 'cta' ? 'button' : null;
   if (button && renderedField(s, pageType, button, device) && rtPlain(s.data[button]).trim()) return 'button';
@@ -318,7 +339,7 @@ function elementIssues(doc, pageType) {
   for (const s of doc.sections) {
     const valid = validElements(s, pageType);
     const ids = valid ? (s.els || []).filter(node => node.extra && node.id.startsWith('e-')).map(node => node.id) : [];
-    if (!valid || ids.some(id => seen.has(id))) issues.push({
+    if (!valid || !validRows(s, pageType) || ids.some(id => seen.has(id))) issues.push({
       id: 'element-layout', text: 'Unsupported element layout in ' + (SECTIONS[s.type]?.label || 'a section') + '.',
       fix: 'Undo the edit, restore a valid revision, or remove the affected section.',
     });

@@ -228,6 +228,15 @@ The wording check looks for guarantee or refund phrases and day counts. It does 
 
 From the prototype folder, run `node tests/offers.cjs`. Add `--screenshots screenshots/headlines-buttons-guarantees` to capture examples.
 
+### Universal Studio Build 8 — Layout Freedom
+
+- In seller or affiliate Studio, select a Headline, Text, Bullet points, Image, or Call to action section and open **Layout**. Pick a one-, two-, or three-column preset. Add full-width rows above or below split rows with the row arrows. Use the row details to adjust proportions, alignment, spacing, and dividers. Select an element and open **Element layout** to move it to a column, align it independently, or control its Desktop and Phone visibility.
+- Empty columns collapse unless **Keep when empty** is enabled. Phone layout can change stacking order, visibility, spacing and alignment while sharing the same content. A centered bullet list keeps left-aligned bullet text unless its existing bullet formatting specifies otherwise. Section, row, column and element cards share the Studio color picker.
+- Opening an existing section leaves its arrangement untouched. Removing a row rehomes its content to the first column. Removing the last row returns to the standard section layout and removes its row and card settings. Undo restores the prior draft. **Save Draft** persists the layout, and **Publish** creates a separate revision after checking seller checkout and affiliate destinations.
+- Checkout, Guarantee, Video, Benefits, Testimonials, FAQ and Affiliate bonus retain their existing section tools. Dividers appear between side-by-side columns. Browsers without CSS `reading-flow` may keep document tab order when phone columns are visually reordered.
+
+From this folder, run `node tests/layout-freedom.cjs --screenshots screenshots/layout-freedom` for the focused browser checks and walkthrough. Compare the untouched seeded and starter pages with `node tests/capture-baseline.cjs - screenshots/layout-freedom/baseline`.
+
 ## Commercial decisions and remaining scope
 
 Stated by the Head Coach. The prototype phase notes above identify the features currently implemented.

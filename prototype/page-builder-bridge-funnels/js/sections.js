@@ -110,7 +110,7 @@ function renderExtraElement(s, x, node) {
     smallHeading: ['div', 'sp-eyebrow'],
     headline: [x.mainElement === id ? 'h1' : 'h2', s.type === 'hero' && x.mainElement !== id ? 'sp-hero-headline' : ''],
     price: ['span', 'sp-promo-price'],
-    caption: [s.type === 'image' ? 'figcaption' : 'p', 'sp-extra-caption'],
+    caption: [s.type === 'image' && !rowLayout(s, x.pageType) ? 'figcaption' : 'p', 'sp-extra-caption'],
   })[t];
   return (t === 'headline' ? edHead : edText)(x, s, key, d.text, tag, cls, label, a);
 }
@@ -119,8 +119,10 @@ function renderHero(s, x) {
   const explicit = hasExplicitElements(s, x.pageType);
   const ids = explicit ? s.els.map(node => node.id) : ['eyebrow', 'headline', 'sub', 'cta', 'price', 'trust', 'art'];
   const button = elementById(s, x.pageType, 'cta'), price = elementById(s, x.pageType, 'price');
+  const arrangement = rowLayout(s, x.pageType);
   const inlinePrice = explicit
     ? price && !price.extra && button && !button.extra && rtPlain(d.price).trim() && rtPlain(d.cta).trim() && ids.indexOf('price') === ids.indexOf('cta') + 1 &&
+      (!arrangement || columnIdFor(arrangement, 'cta') === columnIdFor(arrangement, 'price')) &&
       ['d', 'm'].every(v => elementVisible(button, v) === elementVisible(price, v)) &&
       {label: d.cta, separator: d.priceSeparator || ' · ', price: d.price}
     : parsedHeroPrice(s, x.pageType);
@@ -134,7 +136,11 @@ function renderHero(s, x) {
     trust: a => x.bridge ? '' : `<small class="sp-trust"${a}>${icon('shield', 13)} ${x.edit || Object.hasOwn(d, 'trust') ? edText(x, s, 'trust', d.trust ?? trustLineFor(x.terms), 'span', '', 'Trust line') : esc(trustLineFor(x.terms))}</small>`,
     art: a => withArt ? `<div class="sp-hero-art"${a}>${renderPicture(s, x)}</div>` : '',
   });
-  const isPicture = id => id === 'art' && withArt || elementById(s, x.pageType, id)?.t === 'picture';
+  if (arrangement) return renderLayout(s, x, markup);
+  const isPicture = id => {
+    const node = elementById(s, x.pageType, id);
+    return node?.t === 'picture' && layoutPicturePresent(s, node);
+  };
   const first = ids[0], last = ids.at(-1);
   const before = ids.length > 1 && isPicture(first) && markup(first), after = !before && ids.length > 1 && isPicture(last) && markup(last);
   const text = ids.filter(id => !(before && id === first) && !(after && id === last)).map(markup).join('');
@@ -143,6 +149,9 @@ function renderHero(s, x) {
 function renderOrderedParts(s, x, parts) {
   const markup = elementMarkup(s, x, parts);
   return hasExplicitElements(s, x.pageType) ? renderedElements(s, x, markup) : Object.keys(parts).map(markup).join('');
+}
+function renderParts(s, x, parts, wrap) {
+  return rowLayout(s, x.pageType) ? renderLayout(s, x, elementMarkup(s, x, parts)) : wrap(renderOrderedParts(s, x, parts));
 }
 
 /* ---------- guarantee presentation (terms come from the product, never from the page) ---------- */
@@ -189,20 +198,20 @@ const SECTIONS = {
     label: 'Text', icon: 'page', group: 'Story', desc: 'A heading and formatted body text',
     fields: [{k: 'heading', kind: 'para', label: 'Heading', rows: 2}, {k: 'body', kind: 'rich', label: 'Body text'}],
     defaults: () => ({heading: '[Write a heading]', body: '[Write a short paragraph]'}),
-    render: (s, x) => `<div class="sp-w sp-narrow">${renderOrderedParts(s, x, {
+    render: (s, x) => renderParts(s, x, {
       heading: a => edHead(x, s, 'heading', s.data.heading, 'h2', '', 'Heading', a),
       body: a => edRich(x, s, 'body', 'rt-body', 'Body text', a),
-    })}</div>`,
+    }, html => `<div class="sp-w sp-narrow">${html}</div>`),
   },
   bullets: {
     label: 'Bullet points', icon: 'check', group: 'Story', desc: 'Scannable list of what buyers get',
     fields: [{k: 'heading', kind: 'text', label: 'Heading'}, {k: 'items', kind: 'list', label: 'Bullets', item: 'Bullet', add: () => '[Write a bullet point]', max: 20}, {kind: 'import'}],
     defaults: () => ({heading: 'What you get', items: ['[Write what the buyer gets]', '[Write another thing they get]']}),
     render(s, x) {
-      return `<div class="sp-w sp-narrow">${renderOrderedParts(s, x, {
+      return renderParts(s, x, {
         heading: a => edHead(x, s, 'heading', s.data.heading, 'h2', '', 'Heading', a),
         items: a => renderBullets(s, x, s.data, 'items', a),
-      })}</div>`;
+      }, html => `<div class="sp-w sp-narrow">${html}</div>`);
     },
   },
   benefits: {
@@ -218,10 +227,10 @@ const SECTIONS = {
     render(s, x) {
       const hosted = usesHostedImage(s);
       const visual = renderPicture(s, x);
-      return `<div class="sp-w"><figure class="sp-fig"${hosted ? '' : ` role="group" aria-label="${esc(s.data.alt || rtPlain(s.data.caption))}"`}>${renderOrderedParts(s, x, {
+      return renderParts(s, x, {
         picture: a => visual && a ? `<div${a}>${visual}</div>` : visual,
-        caption: a => edText(x, s, 'caption', s.data.caption, 'figcaption', '', 'Caption', a),
-      })}</figure></div>`;
+        caption: a => edText(x, s, 'caption', s.data.caption, rowLayout(s, x.pageType) ? 'p' : 'figcaption', '', 'Caption', a),
+      }, html => `<div class="sp-w"><figure class="sp-fig"${hosted ? '' : ` role="group" aria-label="${esc(s.data.alt || rtPlain(s.data.caption))}"`}>${html}</figure></div>`);
     },
   },
   video: {
@@ -261,11 +270,11 @@ const SECTIONS = {
     label: 'Call to action', icon: 'right', group: 'Sell', desc: 'Supporting copy and a product button',
     fields: [{k: 'heading', kind: 'text', label: 'Heading'}, {k: 'sub', kind: 'rich', label: 'Supporting text'}, {k: 'button', kind: 'text', label: 'Button text', hint: 'The button always goes to the checkout on this page.'}],
     defaults: p => ({heading: 'Ready when you are', sub: changeOfMind(p, productTerms(p.id)), button: 'Get ' + p.name}),
-    render: (s, x) => `<div class="sp-w sp-narrow c">${renderOrderedParts(s, x, {
+    render: (s, x) => renderParts(s, x, {
       heading: a => edHead(x, s, 'heading', s.data.heading, 'h2', '', 'Heading', a),
       sub: a => edRich(x, s, 'sub', 'sp-lead', 'Supporting text', a),
       button: a => edBtn(x, s, 'button', 'big', a),
-    })}</div>`,
+    }, html => `<div class="sp-w sp-narrow c">${html}</div>`),
   },
   faq: {
     label: 'FAQ', icon: 'info', group: 'Trust', desc: 'Answers to common questions',
@@ -332,7 +341,7 @@ function renderPage(doc, {edit = false, device = 'd', thumb = false, bridge = nu
     let cls = (s.show.d ? '' : ' hide-d') + (s.show.m ? '' : ' hide-m');
     if (s.type === 'checkout' && moved) cls += ' hide-m';
     const mainElement = !mainHeading && sectionElements(s, pageType).find(node => node.t === 'headline' &&
-      (node.extra || s.type === 'hero') && ['d', 'm'].some(v => s.show[v] && elementVisible(node, v)))?.id;
+      (node.extra || s.type === 'hero') && ['d', 'm'].some(v => s.show[v] && layoutElementVisible(s, pageType, node, v)))?.id;
     if (mainElement) mainHeading = true;
     const context = {p, doc, edit, device, thumb, bridge, preview, pageDark: dark, lightBrand: !!brandInk, ckId: 'checkout', index: i, pageType, mainElement, terms, legacyTerms};
     out.push(wrapSec(s, cls, context));
